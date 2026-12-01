@@ -62,7 +62,12 @@ morning: at 06:00 the temperature term ran the Midea as a heater and then switch
 (design doc, 11-27 note). Purifiers followed the ERV's AQ (mean of 4 rooms), not their own — overnight c_bed (room 68)
 dropped to speed 1 where its own rule says 2. Fixed (Hugh: per room): each purifier uses its card's sensor. Thermostat: the goals are now explicit heat-to / cool-to, written as
 set by the thermostat's own reading (Hugh). The hall-vs-rooms offset (live 08:23 to that change) is kept as an
-option, off by default.
+option, off by default. **12-01 check (11-29 07:30 → 12-01 07:30 PST):** 0 errors; Night schedule 4/4; the furnace never
+ran at night (rooms 68.5–70.0 by 05:00). AQ dips to 18–28 in the evenings = interior painting (Hugh), not a fault.
+Midea short-cycled whenever the ERV was on high (the ERV's estimated drying ended runs early) — fixed 12-01: a run in
+progress carries on to the stop (design doc, 12-01 note). **Open:** next ERV-on-high humid evening, confirm one
+Midea run 46 → 42 % (runbook Entry 4c). Purifier PM2.5 reading 983 (invalid) is now seen on c_bed too, not only
+living_room; display only, control uses the room gas sensors.
 
 ## 🟡 2026-11-26 — unified law L4 back end built; nothing enrolled `law` yet (Hugh)
 

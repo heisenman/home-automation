@@ -90,6 +90,21 @@ def test_drying_continues_past_the_bands_bottom():
     assert S.water_need(BANDS, PRM, _house(rh=48.0), False) > top          # above the top it still escalates
 
 
+def test_a_run_in_progress_is_not_ended_early_by_the_ervs_estimated_drying():
+    # 11-30 19:38-22:37 PST: ERV on high for AQ (painting), drier air outdoors. Once the Midea's min-on hold ran out
+    # the ERV's estimate "covered" the need, the Midea went off, RH didn't fall: 4 short runs (Hugh 2026-12-01)
+    b = {**BANDS, "rh": {**BANDS["rh"], "min": 43, "max": 46, "dry_past": 1.0}}    # the live bands then
+    live = lambda rh: S.House(22.0, rh, 21.8, 7.2, 9.4, 17.6, True)                 # law_shadow 11-30 19:43
+    for rh in (45.0, 46.0):
+        running = _solve(live(rh), {"midea": 1, "erv": 3}, cost=MONEY, bands=b)
+        assert running.need_gph > 0 and running.choice["erv"]["level"] == 3
+        assert running.choice["midea"]["level"] == 1 and running.totals["firm"] == 0  # carries on to the stop
+    # the estimate still decides the START: at 46 with no run in progress, the ERV alone may take it
+    assert _solve(live(46.0), {"midea": 0, "erv": 3}, cost=MONEY, bands=b).choice["midea"]["level"] == 0
+    # and the run still ends at the stop (43 − 1)
+    assert _solve(live(42.0), {"midea": 1, "erv": 3}, cost=MONEY, bands=b).choice["midea"]["level"] == 0
+
+
 def test_dry_past_zero_stops_at_the_bands_bottom_and_is_validated():
     b = {**BANDS, "rh": {**BANDS["rh"], "dry_past": 0.0}}
     assert S.water_need(b, PRM, _house(rh=40.0), True) == 0.0

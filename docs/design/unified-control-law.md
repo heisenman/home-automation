@@ -222,6 +222,13 @@ The study's Phase 3 rotation still runs underneath: it's what turns the dehumidi
   false, kept as an option. With a thermostat modelled, the rooms' mean is not held to these numbers: no temperature
   error, and the reasons say "the thermostat holds heat to X / cool to Y °F (rooms Z °F)". The PWA labels say
   "Heat to" / "cool to", and the thermostat row shows its reading and the rooms'.
+  **2026-12-01 (Hugh: agreed) — a dehumidifier run in progress carries on to the stop.** While the ERV ran high for
+  AQ (11-28 and 11-30 evenings, painting), the Midea started at 46 % and, once its 10-min min-on hold ran out, the
+  ERV's ESTIMATED drying (110–160 g/h at a 3–5 °C dew-point gap) "covered" the ~109 g/h need, so the cheaper ERV
+  alone won and the Midea went off. RH didn't fall (44–47 % for 3 h on 11-30, 19:38–22:37 PST: 4 runs of 16–38 min
+  before one full one). Now any combination that turns OFF a running dehumidifier while the run's need is > 0 carries
+  that need as firm shortfall. The ERV's estimate still decides whether a run STARTS; it never ends one early. Open:
+  the ERV's latent estimate looks high at these gaps (no RH fall on high alone) — an L3 fit, not changed here.
 - **Search:** every combination of the dehumidifiers (off/on) × the ERV's levels, ranked by (firm shortfall, cost
   + AQ shortfall × weight, changes). Purifiers by the rough AQ rule. The thermostat gets the band as its setpoints.
 - **Shadow:** 15-min hold on the law's own answers; enrolment `rule` leaves a device out of the comparison.
