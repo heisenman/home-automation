@@ -47,6 +47,20 @@
   ACKs and retries. That addresses all three mechanisms (power save, burst contention, no multicast retry). Keep the
   A/B running a few more days first for the promotion rate.
 
+## 🟡 2026-12-02 — ha-2 failed over to .210 for ~70 s at 18:01 PST on 11-28, 11-30, 12-01: the compactor's memory (Hugh)
+
+Hugh: "I just saw the house go offline." The daily `ha-compactor` (18:00 PST) loaded the whole month's parquet into
+Arrow to merge one day: November reached 31 M rows; the run peaked at 14.7 GB of ha-2's 16 GB, swap peak rising
+nightly since 11-19 (1.2 → 10.7 GB). The thrash failed keepalived's `chk_dictator`, so .210 took the VIP until it
+passed again. It also rewrote each month IN PLACE (a kill mid-write would tear the month). 12-01's run wrote every
+partition and pruned hot.db, then failed at `latest_cache.prune` ("database is locked", 5 s default) — cosmetic,
+retried next run. **Fixed:** the merge streams row groups (`compactor._merge_write`): duplicates found by a DuckDB
+join hashed on the day's rows, new rows spliced in ts order, written to `.tmp` and `os.replace`d; 60 s sqlite busy
+timeout. Bench on .210 with ha-2's real November (31,012,823 rows + 2 M new, half re-deliveries): 38 s, ≤ 1.7 GB, all
+original rows unchanged, sorted, no duplicate keys. **Open:** confirm tomorrow's 18:00 run (journal `Consumed … memory
+peak`, and no keepalived BACKUP on ha-2). Separately: 11-20 06:23 and 11-26 13:03 PST keepalived flaps, cause not
+yet looked at.
+
 ## 🟡 2026-11-27 — Law live on every device since 11-26 10:33 PST; drying now runs past the RH band's bottom (Hugh)
 
 Hugh put every device on Law on 11-26 (with a Night 21:00–06:00 goal schedule). First 9 h on Law: about 700
