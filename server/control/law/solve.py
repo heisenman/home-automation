@@ -168,6 +168,26 @@ def water_need(bands: dict, prm: dict, h: House, drying_now: bool) -> float | No
     return max(0.0, excess_g / float(bands["horizon_h"]) + float(hp.get("load_gph") or 0.0))
 
 
+TIERS = {"midea": "force_1", "aprilaire": "force_2"}     # dehumidifier kind → its rh tier setting
+
+
+def forced_on(bands: dict, h: House) -> dict:
+    """{kind: threshold %} for each dehumidifier tier the RH has reached (rh.max + force_N). Above its threshold a
+    tier starts no matter how much drying the ventilator's estimate covers; once on, the run carries on to the stop
+    like any run. 12-01 20:30–21:40 PST: the ERV on high was put at −306 g/h against a need of 106–176, so the
+    Midea stayed off while RH rose 46 → 47 (paint drying indoors) — the estimate had no ceiling (Hugh 2026-12-01:
+    tier 1 the Midea, tier 2 the Aprilaire)."""
+    if h.rh is None:
+        return {}
+    rh_b = bands["rh"]
+    out = {}
+    for kind, key in TIERS.items():
+        past = rh_b.get(key)
+        if past is not None and h.rh >= float(rh_b["max"]) + float(past):
+            out[kind] = float(rh_b["max"]) + float(past)
+    return out
+
+
 def aq_level(bands: dict, aq: float | None, top: int, held: int | None = None) -> int | None:
     """The rough AQ rule: level 1 above the floor, one more at it and per `step` below it, up to `top`. `held` = the
     level the device runs at now: it stays while the index is within `deadband` of the edge it would cross (the
@@ -204,6 +224,7 @@ def solve(models: list, bands: dict, cost: dict, prm: dict, h: House, current: d
     vents = [m for m in models if m.function == "ventilate"]
     drying_now = any((current.get(m.device_id) or 0) > 0 for m in dehums)
     need = water_need(bands, prm, h, drying_now)
+    forced = forced_on(bands, h)
     reasons = []
     thermo = any(m.function == "condition_temperature" for m in models)
     if thermo:                                          # explicit heat-to / cool-to at the thermostat: the rooms'
@@ -258,6 +279,9 @@ def solve(models: list, bands: dict, cost: dict, prm: dict, h: House, current: d
             for m, o in zip(dehums, combo):
                 if (current.get(m.device_id) or 0) > 0 and not o.level:
                     firm += need
+        for m, o in zip(dehums, combo):                 # tier thresholds: forced on above the top, estimate or not
+            if m.kind in forced and not o.level:
+                firm += max(need or 0.0, 1.0)
         # Temperature is the thermostat's job when one is modelled (it holds the band). 11-27 06:00 PST the day goals
         # raised the band to 70 with the house at 69.7: this term ran the Midea in band as a heater, then — once RH
         # hit 42 — switched the ERV OFF (AQ 77, floor 80) to stop its heat loss. Air quality trumps heat savings
@@ -287,6 +311,9 @@ def solve(models: list, bands: dict, cost: dict, prm: dict, h: House, current: d
         reasons.append(f"RH {h.rh:.1f} % below {bands['rh']['min']:g} %: no drying")
     else:
         reasons.append(f"RH {h.rh:.1f} % in band")
+    for kind, at in forced.items():
+        if any(m.kind == kind for m in dehums):
+            reasons.append(f"RH at/above {at:g} %: the {kind} is forced on (tier {TIERS[kind][-1]})")
     if thermo:
         reasons.append(f"temperature: the thermostat holds heat to {bands['temp_f']['min']:g} / cool to "
                        f"{bands['temp_f']['max']:g} °F" + (f" (rooms {c2f(h.t_in_c):.1f} °F)" if h.t_in_c is not None

@@ -1173,7 +1173,7 @@ class Controller:
         return v
 
     def _apply_setpoint_park(self, conn, device_id, res, st, now, dry_run):
-        """Park/restore the setpoint around a manual override — the other half of a graceful 'off'.
+        """Park/restore the setpoint around any off (rule, law or manual override) — the other half of a graceful 'off'.
 
         Evaluated EVERY tick from the resolved state rather than only on transitions, so it is idempotent
         and self-heals: a controller restart mid-pause, or a park command that failed to land, is fixed on
@@ -1183,7 +1183,10 @@ class Controller:
         if target is None:
             return                                     # device hasn't opted into parking
         saved = store.get_park(conn, device_id)
-        want_park = res.source == "override" and not res.running
+        # Parked whenever it isn't running — the law's or a rule's off too, not just a manual pause (Hugh 2026-12-01:
+        # "truly get it out of the way"). 12-01 evening the law held the Midea off at 46–47 % while, in Set mode at
+        # its old 35 % target, it ran itself on its own sensor (~10 points low) — fan cycling, a 3-min compressor run.
+        want_park = not res.running
         cur = st.get("target")
         # No setpoint in this status sample -> we cannot tell whether the park already landed, so we
         # cannot act without re-commanding blindly. Observed live: the Midea intermittently omits
@@ -1404,8 +1407,8 @@ class Controller:
         if pol.get("ventilation"):
             self._track_ventilation_demand(device_id, pol, bool(dev_state.running), res.running, now)
         # The other half of a graceful off: idle MODE alone leaves the appliance self-regulating to its
-        # old target, so a manual override also parks the setpoint at its inert end (and restores it when
-        # the override ends). Runs every tick, not just on a transition — see _apply_setpoint_park.
+        # old target, so any off also parks the setpoint at its inert end (and restores it when it runs
+        # again). Runs every tick, not just on a transition — see _apply_setpoint_park.
         self._apply_setpoint_park(conn, device_id, res, st, now, dry_run)
         store.append_log(conn, device_id, res.running, res.source, reason, res.act, status)
         log.info("%s -> %s | %s | act=%s status=%s%s", device_id,

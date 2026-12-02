@@ -310,6 +310,36 @@ sample.
 furnace cycle's warm-up at the hall doesn't steer it. A setpoint already written holds until the raw target moves
 0.25 °F past its rounding range. A wall change is still a hold (Entry 4d), never overwritten.
 
+## Entry 4f — The Midea is parked at 85 % whenever it's off; tiers force the dehumidifiers on
+
+**Asserted state (2026-12-01):** whenever the controller has the Midea (`dehumidifier_living_room`) off (rule, law
+or manual pause), it sits in Set mode (mode 1) with its target at 85 % (`park: max`), so it never runs itself. A
+run restores the old target (35 %) while in Continuous mode, where the target is ignored. Before this, the law's
+"off" left it at target 35 %. Its own sensor reads about 10 points below `meter_pro_living_room` (12-01 evening:
+32–42 % vs the house's 46–47 %), so it cycled the fan and the compressor on its own.
+The law forces tier 1 (Midea) on at `rh.max + rh.force_1`, and tier 2 (Aprilaire) at `rh.max + rh.force_2`,
+whatever the ERV's drying is expected to be (defaults 2 and 4).
+
+**Re-check (on ha-2):**
+```sh
+cd ~/home_automation/instance/db
+sqlite3 -readonly hot.db "select ts,metric,value from readings where device_id='dehumidifier_living_room' and metric in ('mode','target_humidity_pct','humidity_pct') order by ts desc limit 6"
+sqlite3 -readonly control.db "select * from setpoint_park"
+sqlite3 -readonly control.db "select ts,reasons from law_shadow order by ts desc limit 1"
+sqlite3 -readonly hot.db "select substr(ts,12,5),device_id,value from readings where device_id like 'study_midea_%' and metric='temperature_c' order by ts desc limit 20"
+```
+
+**Expected:**
+- **Off:** mode 1, target 85, and a `setpoint_park` row holding 35.
+- **Running:** mode 2 (Continuous) and no park row.
+- **Compressor:** off, the outlet temperature is within ~1 °C of the inlet's. A compressor run (outlet ≥ 1.5 °C
+  warmer) should line up with a law/rule `ok` row in `control_log`, never in between.
+- **Tiers:** at or above a tier's threshold, the law's reasons include "is forced on (tier N)".
+
+**Gotchas:** the Midea sometimes omits `target` from a status sample; the park waits for a sample that has it (one
+45 s tick), so a single missing reading is normal. The sensor offset is from one evening, so re-measure it before
+leaning on it.
+
 ## Entry 5 — Smart plugs are switchable from HA
 
 **Asserted state:** six plugs are manual-only switches in ha-2's `instance/control.yaml` (commit 0b909f0):

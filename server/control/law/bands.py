@@ -16,11 +16,16 @@ BANDS_DEFAULT = {
                                                 # max = COOL TO (Hugh 2026-11-27: "make heat to / cool to explicit"
                                                 # — a person knows the number that's comfortable at the thermostat;
                                                 # no guessing how the rooms feel). Whole °F, independent of each other
-    "rh": {"min": 40.0, "max": 46.0, "dry_past": 1.0},   # on `rh_sensor` (the meter both dehumidifiers run
+    "rh": {"min": 40.0, "max": 46.0, "dry_past": 1.0, "force_1": 2.0, "force_2": 4.0},   # on `rh_sensor` (the
+                                                # meter both dehumidifiers run
                                                 # on); max = the lowest dehumidifier on-threshold today (Midea 46),
                                                 # min = over-dry. Drying starts at max and runs to min − dry_past
                                                 # (Hugh 2026-11-27: long runs, not short cycles; the meter reads
-                                                # whole %, so 43 − 1 stops at a reading of 42)
+                                                # whole %, so 43 − 1 stops at a reading of 42).
+                                                # force_1 / force_2: % points above max at which the tier-1
+                                                # (Midea) / tier-2 (Aprilaire) dehumidifier starts no matter what
+                                                # the ERV's estimated drying covers (Hugh 2026-12-01: 12-01 evening
+                                                # the ERV on high "removed" 306 g/h on paper while RH rose 46 → 47)
     "aq": {"floor": 75.0, "weight": 1.0, "step": 15.0, "deadband": 5.0},   # air-quality index (0–100, lower =
                                                 # worse); floor = the ERV's
                                                 # level-2 band edge. weight = kWh/h a level of missing ventilation
@@ -214,6 +219,10 @@ def validate(body: dict, current: dict) -> tuple[str | None, dict]:
         return "rh needs min < max, % in 20–75", new
     if not _num(rh.get("dry_past", 0.0), 0, 5):
         return "rh.dry_past must be 0–5 (% points drying runs past the band's bottom)", new
+    f1, f2 = rh.get("force_1", 2.0), rh.get("force_2", 4.0)
+    if not (_num(f1, 0, 10) and _num(f2, 0, 10) and f1 <= f2):
+        return ("rh.force_1 / force_2 must be 0–10 (% points above the top that force the Midea / the Aprilaire "
+                "on), the Aprilaire's at or above the Midea's"), new
     if not (_num(aq.get("floor"), 0, 100) and _num(aq.get("weight"), 0, 10) and _num(aq.get("step"), 1, 50)
             and _num(aq.get("deadband", 0.0), 0, 20) and aq.get("deadband", 0.0) < aq["step"]):
         return "aq needs floor 0–100, weight 0–10, step 1–50, deadband 0–20 and below step", new

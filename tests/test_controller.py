@@ -416,16 +416,16 @@ def test_reparking_never_overwrites_the_original():
         assert store.get_park(sqlite3.connect(db), "dehumidifier_office") == 35.0
 
 
-def test_rule_driven_off_does_not_park():
-    """Parking is for a HUMAN pause. Ordinary rule cycling keeps the plain graceful idle_mode so the
-    device's own setpoint behaviour is untouched."""
+def test_rule_driven_off_parks_too():
+    """Hugh 2026-12-01: any off parks, not just a human pause. (Was: parking only for a pause.) 12-01 evening the
+    law held the Midea off at 46–47 % and, in Set mode at its old 35 % target, it ran itself on its own sensor."""
     with tempfile.TemporaryDirectory() as tmp:
         ctrl, iss, db = _make_park(tmp, STATUS_MODE_CONT, PARK_MAX_CFG)
         ctrl.inject_reading("meter_pro_living_room", 38.0, ts=NOW - 30)   # <40 -> rule wants OFF
         ctrl.tick(now=NOW)
         assert {"mode": "set"} in [c["args"] for c in iss.calls]
-        assert _setpoints(iss) == []
-        assert store.get_park(sqlite3.connect(db), "dehumidifier_office") is None
+        assert _setpoints(iss) == [85.0]
+        assert store.get_park(sqlite3.connect(db), "dehumidifier_office") == 35.0
 
 
 def test_device_without_park_config_is_unchanged():

@@ -105,6 +105,27 @@ def test_a_run_in_progress_is_not_ended_early_by_the_ervs_estimated_drying():
     assert _solve(live(42.0), {"midea": 1, "erv": 3}, cost=MONEY, bands=b).choice["midea"]["level"] == 0
 
 
+def test_tier_thresholds_force_the_dehumidifiers_on_whatever_the_ervs_estimate():
+    # 12-01 20:30-21:40 PST: ERV on high put at -306 g/h vs a need of 106-176, so the Midea stayed off while RH rose
+    # 46 -> 47 (paint drying). Tier 1 (Midea) at max + force_1, tier 2 (Aprilaire) at max + force_2 (Hugh 2026-12-01)
+    b = {**BANDS, "rh": {**BANDS["rh"], "min": 43, "max": 46, "dry_past": 1.0, "force_1": 2.0, "force_2": 4.0}}
+    live = lambda rh: S.House(21.5, rh, 21.2, 4.9, 5.5, 82.0, True)               # law_shadow 12-01 21:37 PST
+    cur = {"midea": 0, "apr": 0, "erv": 3}
+    p47 = _solve(live(47.0), cur, cost=MONEY, bands=b)
+    assert p47.choice["midea"]["level"] == 0 and p47.choice["erv"]["level"] == 3    # below tier 1: the estimate
+    p48 = _solve(live(48.0), cur, cost=MONEY, bands=b)
+    assert p48.choice["midea"]["level"] == 1 and p48.totals["firm"] == 0            # tier 1 forced
+    assert any("forced on" in r for r in p48.reasons)
+    p50 = _solve(live(50.0), cur, cost=MONEY, bands=b)
+    assert p50.choice["midea"]["level"] == 1 and p50.choice["apr"]["level"] == 1    # tier 2 too
+    # once forced on, the run carries on to the stop like any run
+    assert _solve(live(45.0), {"midea": 1, "apr": 0, "erv": 3}, cost=MONEY, bands=b).choice["midea"]["level"] == 1
+    cur_b = {"bands": BANDS, "cost": KWH, "enrol": {}}
+    assert B.validate({"bands": {"rh": {"force_1": 5, "force_2": 3}}}, cur_b)[0]     # the Aprilaire's at/above
+    assert B.validate({"bands": {"rh": {"force_1": 11}}}, cur_b)[0]
+    assert B.validate({"bands": {"rh": {"force_1": 1, "force_2": 1}}}, cur_b)[0] is None
+
+
 def test_dry_past_zero_stops_at_the_bands_bottom_and_is_validated():
     b = {**BANDS, "rh": {**BANDS["rh"], "dry_past": 0.0}}
     assert S.water_need(b, PRM, _house(rh=40.0), True) == 0.0
@@ -232,7 +253,7 @@ def test_bands_validation():
     assert B.validate({"bands": {"outdoor_drying": {"cost_check": "yes"}}}, cur)[0]
     assert B.validate({"enrol": {"erv": "law"}}, cur)[0] is None               # L4 (test_control_law_l4.py)
     err, new = B.validate({"bands": {"rh": {"max": 47}}, "enrol": {"erv": "rule"}}, cur)
-    assert err is None and new["bands"]["rh"] == {"min": 40.0, "max": 47, "dry_past": 1.0} and new["enrol"] == {"erv": "rule"}
+    assert err is None and new["bands"]["rh"] == {"min": 40.0, "max": 47, "dry_past": 1.0, "force_1": 2.0, "force_2": 4.0} and new["enrol"] == {"erv": "rule"}
 
 
 def test_shadow_logs_and_holds(tmp_path):

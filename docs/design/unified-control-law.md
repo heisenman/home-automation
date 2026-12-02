@@ -229,6 +229,16 @@ The study's Phase 3 rotation still runs underneath: it's what turns the dehumidi
   before one full one). Now any combination that turns OFF a running dehumidifier while the run's need is > 0 carries
   that need as firm shortfall. The ERV's estimate still decides whether a run STARTS; it never ends one early. Open:
   the ERV's latent estimate looks high at these gaps (no RH fall on high alone) — an L3 fit, not changed here.
+  **2026-12-01 evening (Hugh) — tier thresholds, and every off parks the Midea.** The law held the Midea off from
+  46 to 47 % (ERV on high put at −306 g/h against a need of 106–176 g/h; RH rose with it, paint drying). In the
+  meantime the Midea ran itself: the law's off is Set mode, and its own target had been left at 35 %, on a sensor
+  that reads ~10 points low (fan cycling, a 3-min compressor run at 21:28 PST). Two changes:
+  - **Tiers:** `rh.force_1` (Midea) and `rh.force_2` (Aprilaire), % points above `rh.max` (defaults 2 and 4).
+    At or above a tier's threshold, a combination with that dehumidifier off carries firm shortfall, whatever
+    the ERV's estimate. Once on, the run carries on to the stop.
+  - **Park on every off:** the controller now parks the setpoint at its inert end (85 %) on every off, not just
+    a manual pause (Hugh: "truly get it out of the way"). Without a controller the Midea is therefore inert, not
+    a backstop. Re-check: runbook Entry 4f.
 - **Search:** every combination of the dehumidifiers (off/on) × the ERV's levels, ranked by (firm shortfall, cost
   + AQ shortfall × weight, changes). Purifiers by the rough AQ rule. The thermostat gets the band as its setpoints.
 - **Shadow:** 15-min hold on the law's own answers; enrolment `rule` leaves a device out of the comparison.
