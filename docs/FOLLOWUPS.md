@@ -47,6 +47,16 @@
   ACKs and retries. That addresses all three mechanisms (power save, burst contention, no multicast retry). Keep the
   A/B running a few more days first for the promotion rate.
 
+## 🟡 2026-12-01 evening — Midea parked at 85 % on every off; RH tiers force the dehumidifiers on (0bb5bae, Hugh)
+
+The law held the Midea off at 46–47 % (the ERV's estimated drying "covered" the need while RH rose), and the Midea,
+left in Set mode at target 35 % on a sensor reading ~10 points low, cycled itself. Now every off parks it at 85 %
+(verified live 21:42 PST: mode Set, target 85), and `rh.force_1` / `rh.force_2` force the Midea / Aprilaire on above
+the top; Hugh set them to +1 / +2 (47 / 48 %). Forced runs carry on to the stop (42 %), both units (Hugh: "this is
+good"). **Open checks:** the first forced start at 47 % runs to 42 %; Midea compressor runs (study_midea outlet
+≥ 1.5 °C over inlet) only line up with law `ok` rows (runbook Entry 4f); ha-2's 12-02 18:00 PST compactor run
+(memory peak, no keepalived BACKUP) and the standby's 19:00.
+
 ## 🟡 2026-12-02 — ha-2 failed over to .210 for ~70 s at 18:01 PST on 11-28, 11-30, 12-01: the compactor's memory (Hugh)
 
 Hugh: "I just saw the house go offline." The daily `ha-compactor` (18:00 PST) loaded the whole month's parquet into
