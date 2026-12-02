@@ -54,11 +54,17 @@ Arrow to merge one day: November reached 31 M rows; the run peaked at 14.7 GB of
 nightly since 11-19 (1.2 → 10.7 GB). The thrash failed keepalived's `chk_dictator`, so .210 took the VIP until it
 passed again. It also rewrote each month IN PLACE (a kill mid-write would tear the month). 12-01's run wrote every
 partition and pruned hot.db, then failed at `latest_cache.prune` ("database is locked", 5 s default) — cosmetic,
-retried next run. **Fixed:** the merge streams row groups (`compactor._merge_write`): duplicates found by a DuckDB
-join hashed on the day's rows, new rows spliced in ts order, written to `.tmp` and `os.replace`d; 60 s sqlite busy
-timeout. Bench on .210 with ha-2's real November (31,012,823 rows + 2 M new, half re-deliveries): 38 s, ≤ 1.7 GB, all
-original rows unchanged, sorted, no duplicate keys. **Open:** confirm tomorrow's 18:00 run (journal `Consumed … memory
-peak`, and no keepalived BACKUP on ha-2). Separately: 11-20 06:23 and 11-26 13:03 PST keepalived flaps, cause not
+retried next run. **Fixed (9736722, then the streaming rework):** memory is bounded by the day being compacted,
+never the month: rows leave hot.db a month at a time in 100k-row batches straight into Arrow; re-deliveries are found by
+reading only the archived row groups whose ts range overlaps them; the month is rewritten one row group at a time with
+the new rows spliced in, to `.tmp` then `os.replace`; 60 s sqlite busy timeout; no DuckDB in the merge (its ORDER BY
+spilled 6.4 GB and still ran out under a 2 GB cap). Bench on .210, ha-2's real November (31,012,823 rows) + 2 M new
+(half re-deliveries): 50 s, ≈ 1.1 GB, every original row unchanged, sorted, no duplicate keys. **The .210 standby
+(`ha-ag-compactor`, ~/ha-airgap-standby, 245 commits behind) had failed every night since ~11-24** (10.8 GB + 10.4 GB
+swap, then DuckDB spilling to a read-only `.tmp`); its hot.db held 9.2 M rows. The new compactor.py was copied into
+that checkout (old file: `instance/compactor.py.pre-2026-12-02.bak` there) and run 12-01 18:26 PST: 9,221,170 rows in
+3.7 min, 4.2 GB peak, no swap, Nov archive current. **Open:** confirm ha-2's 12-02 18:00 run (`journalctl -u
+ha-compactor` memory peak; no keepalived BACKUP on ha-2) and the standby's 19:00 run. Separately: 11-20 06:23 and 11-26 13:03 PST keepalived flaps, cause not
 yet looked at.
 
 ## 🟡 2026-11-27 — Law live on every device since 11-26 10:33 PST; drying now runs past the RH band's bottom (Hugh)
