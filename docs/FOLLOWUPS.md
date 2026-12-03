@@ -54,8 +54,10 @@ left in Set mode at target 35 % on a sensor reading ~10 points low, cycled itsel
 (verified live 21:42 PST: mode Set, target 85), and `rh.force_1` / `rh.force_2` force the Midea / Aprilaire on above
 the top; Hugh set them to +1 / +2 (47 / 48 %). Forced runs carry on to the stop (42 %), both units (Hugh: "this is
 good"). **Open checks:** the first forced start at 47 % runs to 42 %; Midea compressor runs (study_midea outlet
-≥ 1.5 °C over inlet) only line up with law `ok` rows (runbook Entry 4f); ha-2's 12-02 18:00 PST compactor run
-(memory peak, no keepalived BACKUP) and the standby's 19:00.
+≥ 1.5 °C over inlet) only line up with law `ok` rows (runbook Entry 4f).
+**12-03 check-in:** compressor ran only 03:50–04:39 PST, inside the law's 03:49–04:37 run (46 → 42, carried to the stop),
+none between: the park holds. RH never reached 47 since, so the first forced start is still to see. Compactors
+✅: ha-2 12-02 18:00 PST 51 s / 1.1 GB peak (was 14.7 GB), no keepalived BACKUP; .210 standby 19:00 1.2 GB.
 
 ## 🟡 2026-12-02 — ha-2 failed over to .210 for ~70 s at 18:01 PST on 11-28, 11-30, 12-01: the compactor's memory (Hugh)
 
