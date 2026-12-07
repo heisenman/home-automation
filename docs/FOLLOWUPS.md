@@ -61,8 +61,13 @@ gas `sgp41`, the `prod` profile, back online on ha-2 and unclaimed. Manifest ent
    for these routes**, so if they move with no PWA path, it's a file edit. Open.
 4. Retire `hbed_c6` by relocating `gas_hbed` to standby (the PWA relocate), then unplug it. H bed's AQ then
    switches source BME → SGP41 and will likely read worse (more sensitive), as in h_office and the mech closet.
-- Open, Hugh: is the swap for a fault on `hbed_c6`, or to have the SGP41 there? (Keeping both = no steps 3–4.)
-  What happens to the old C6 + BME680?
+- Hugh (21:05): **retire** `hbed_c6` + its BME680 for now (may repurpose); the SGP41 is the better sensor, and
+  something on that board (C6 or BME) makes a coil whine.
+- **Progress 21:05 PST:** placed in H bed and adopted via the PWA as **`gas_h_bed`** (h_bed, recording from 05:05Z);
+  node LUT synced to .210 (22/22). Pre-adoption readings from the desk (04:54–05:04Z) sit in quarantine as
+  `SGP41_STDBY1-GAS`; purge them, don't merge (they're not H bed air). In a 65 s sample it hears 4 of the 5 route
+  meters (all but meter_master_bath, a slow advertiser): re-sample longer and test a recovery per meter before
+  moving the routes.
 - The broker still holds a stale retained `home/edge/sgp40_stdby2/{hello,status}` (same board, old name):
   clearing it was left for Hugh.
 
