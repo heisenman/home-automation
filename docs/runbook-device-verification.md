@@ -363,3 +363,27 @@ the plug's own readback. `/api/v1/displays` listed all six: `On`, a power-cycle 
 - **Power-cycle is plug-timed.** S31: `Backlog Power 0; Delay <s*10>; Power 1`. PG03: `plug_cycle`. The readback
   confirms the OFF half; the plug restores power by itself.
 - `plug_02..08` were offline on 2026-10-31 and aren't registered. Add each as `device_type: plug` when deployed.
+
+## Entry 6 — The spare `sgp41_stdby1` is an SGP41 on v30, unclaimed, bound for H bed
+
+**Asserted state (2026-12-06 ~21:00 PST):** the board once listed as `sgp40_stdby2` is `sgp41_stdby1`:
+- **Firmware:** the generic image (v30-rawmfr), with its identity in its NVS settings.
+- **Chip:** an SGP41, found by the firmware's featureset check.
+- **Network:** on ha-2's broker, announcing `"enrolled": false` (not claimed yet).
+
+It's planned to replace `hbed_c6`'s BME680 in H bed, adopted through the PWA (FOLLOWUPS 2026-12-06).
+
+**Re-check (on ha-2):**
+```sh
+timeout 5 mosquitto_sub -h localhost -t home/edge/sgp41_stdby1/hello -t home/edge/sgp41_stdby1/status -v -W 4
+timeout 30 mosquitto_sub -h localhost -t 'home/edge/sgp41_stdby1/gas/#' -v -C 2 -W 25
+```
+
+**Expected:**
+- **Status:** `online … v30-rawmfr`.
+- **Hello:** abilities `["sgp41_gas"]`; `enrolled` is false until the PWA adopts it, then true.
+- **Gas readings:** include `nox_index` as well as `voc_index`. An SGP40 has no NOx, so its absence means the
+  chip was misread.
+
+**Gotchas:** the broker may still hold an old `home/edge/sgp40_stdby2/hello` that says v25 and SGP40. That's the
+same board under its old name; ignore it, or clear it with an empty retained publish.

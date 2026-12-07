@@ -47,6 +47,25 @@
   ACKs and retries. That addresses all three mechanisms (power save, burst contention, no multicast retry). Keep the
   A/B running a few more days first for the promotion rate.
 
+## 🟡 2026-12-06 — H bed: replace `hbed_c6` (BME680) with the spare SGP41 `sgp41_stdby1` (Hugh)
+
+Step 1 ✅ (dev2, ~20:58 PST): the spare on .210's USB was the board listed as `sgp40_stdby2`, already announcing as
+`sgp41_stdby1` on v27. It's re-flashed with the PWA flasher's code path (`edge_flash.flash_node`): generic v30,
+gas `sgp41`, the `prod` profile, back online on ha-2 and unclaimed. Manifest entry added; runbook Entry 6.
+**Hugh does the rest through the PWA** (plus the physical moves):
+1. Place it in H bed beside `hbed_c6`; run both for at least 24 h (the SGP41 learns its baseline).
+2. Adopt it in the PWA's Standby hardware intake → H bed (expect `gas_h_bed_sgp41`); then sync the node LUT to
+   .210 (`tools/sync_node_secrets.py`).
+3. Move history recovery off `hbed_c6`: `instance/backfill-routes.yaml` routes 5 meters (meter_pro_h_bed,
+   meter_h_bed_closet, meter_attic, meter_master_bath, meter_h_bathroom) through it. **Gap: there is no PWA control
+   for these routes**, so if they move with no PWA path, it's a file edit. Open.
+4. Retire `hbed_c6` by relocating `gas_hbed` to standby (the PWA relocate), then unplug it. H bed's AQ then
+   switches source BME → SGP41 and will likely read worse (more sensitive), as in h_office and the mech closet.
+- Open, Hugh: is the swap for a fault on `hbed_c6`, or to have the SGP41 there? (Keeping both = no steps 3–4.)
+  What happens to the old C6 + BME680?
+- The broker still holds a stale retained `home/edge/sgp40_stdby2/{hello,status}` (same board, old name):
+  clearing it was left for Hugh.
+
 ## 🟡 2026-12-01 evening — Midea parked at 85 % on every off; RH tiers force the dehumidifiers on (0bb5bae, Hugh)
 
 The law held the Midea off at 46–47 % (the ERV's estimated drying "covered" the need while RH rose), and the Midea,
