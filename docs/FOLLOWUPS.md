@@ -70,6 +70,18 @@ gas `sgp41`, the `prod` profile, back online on ha-2 and unclaimed. Manifest ent
   moving the routes.
 - The broker still holds a stale retained `home/edge/sgp40_stdby2/{hello,status}` (same board, old name):
   clearing it was left for Hugh.
+- **12-08 check-in (dev2, ~08:45 PST):** `gas_h_bed` healthy (~70 k rows/24 h, VOC + NOx; tc index 49 % into its
+  3-day learn). The old `gas_hbed` BME's T/RH read ~29 °C / 27 % (self-heated), unused. Only `backfill-routes.yaml`
+  still names `hbed_c6`. 5 min listen: `sgp41_stdby1` hears every meter `hbed_c6` does plus meter_pro_h_bed and
+  meter_h_bathroom; **neither** hears meter_master_bath (relayed by s3-crawlspace + sgp41_stdby2). Test pulls:
+  meter_h_bed_closet 3274 / meter_attic 2964 / meter_h_bathroom 2806 rows via `sgp41_stdby1` ✅; meter_master_bath
+  via s3-crawlspace 49 notifs ✅; **meter_pro_h_bed returns nothing via EITHER node** (last good pull 11-13 via
+  hbed_c6; the 11-29 gap-watcher pull also empty) — pre-existing, separate follow-up. Planned route edit (4 →
+  sgp41_stdby1, master_bath → s3-crawlspace, meter_pro_h_bed → sgp41_stdby1 with a note; backup
+  `backfill-routes.yaml.pre-2026-12-08.bak`) was blocked by the auto-mode classifier → awaiting Hugh's OK.
+  Then Hugh relocates `gas_hbed` to standby in the PWA and unplugs.
+- Minor (12-08): `ha-gas-quality-sampler` hits `database is locked` while the 18:00 PST compactor writes (2 lost
+  1-min samples/night). Fix: a sqlite busy timeout in the sampler. Not urgent.
 
 ## 🟡 2026-12-01 evening — Midea parked at 85 % on every off; RH tiers force the dehumidifiers on (0bb5bae, Hugh)
 
