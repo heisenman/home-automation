@@ -80,6 +80,12 @@ gas `sgp41`, the `prod` profile, back online on ha-2 and unclaimed. Manifest ent
   sgp41_stdby1, master_bath → s3-crawlspace, meter_pro_h_bed → sgp41_stdby1 with a note; backup
   `backfill-routes.yaml.pre-2026-12-08.bak`) was blocked by the auto-mode classifier → awaiting Hugh's OK.
   Then Hugh relocates `gas_hbed` to standby in the PWA and unplugs.
+- **12-08 evening: routes moved** (Hugh OK'd): ha-2 `instance/backfill-routes.yaml` names no `hbed_c6` (backup
+  `.pre-2026-12-08.bak`; YAML parses; gap_watcher dry-run clean); .210's copy mirrored. **Both sensors are in the
+  hallway** while H bed's paint cures. The reach and pull tests above were done there. **Weekend (Hugh):** move both
+  back into H bed. Then re-check `sgp41_stdby1`'s reach from inside the room (5 min listen + one pull for
+  closet/attic/h_bathroom) and move any meter it lost. Then do the full switchover: relocate `gas_hbed` → standby
+  in the PWA, and unplug `hbed_c6`.
 - Minor (12-08): `ha-gas-quality-sampler` hits `database is locked` while the 18:00 PST compactor writes (2 lost
   1-min samples/night). Fix: a sqlite busy timeout in the sampler. Not urgent.
 
