@@ -86,6 +86,15 @@ gas `sgp41`, the `prod` profile, back online on ha-2 and unclaimed. Manifest ent
   back into H bed. Then re-check `sgp41_stdby1`'s reach from inside the room (5 min listen + one pull for
   closet/attic/h_bathroom) and move any meter it lost. Then do the full switchover: relocate `gas_hbed` → standby
   in the PWA, and unplug `hbed_c6`.
+- **12-13 evening — in-room ✅ (dev2):** both sensors are back in H bed, and Hugh moved the **external antenna** to
+  `sgp41_stdby1`. The old `hbed_c6` went offline (its Wi-Fi died without the antenna) and Hugh is removing it to the
+  testbed. In a 5 min listen, `sgp41_stdby1` hears all 5 route meters (incl. master_bath) plus 13 more devices.
+  Test pulls all OK: closet 18, attic 17, h_bathroom 17 notifs (3250 rows), master_bath 17 notifs (3302 rows),
+  **meter_pro_h_bed 2254 rows**. That pull had failed since ~11-29, so the missing antenna was the cause. The route
+  comment is updated (ha-2 + .210 copy); master_bath stays on s3-crawlspace (both work). **Left (Hugh, PWA):**
+  relocate `gas_hbed` → standby. Then close this entry; clear the stale retained `sgp40_stdby2` topics and the
+  quarantined desk readings when convenient. Lesson: C6 nodes need the external antenna for Wi-Fi and for BLE GATT
+  reach.
 - Minor (12-08): `ha-gas-quality-sampler` hits `database is locked` while the 18:00 PST compactor writes (2 lost
   1-min samples/night). Fix: a sqlite busy timeout in the sampler. Not urgent.
 
