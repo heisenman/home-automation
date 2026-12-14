@@ -57,6 +57,7 @@ CONFIG = Path(os.environ.get("HA_RECORDING_EXPECTATIONS",
 REGISTRY = Path(os.environ.get("HA_REGISTRY", str(REPO / "instance" / "devices.yaml")))
 STATE_FILE = Path(os.environ.get("HA_RECORDING_STATE", str(REPO / "instance" / ".recording-watch-state.json")))
 DB = Path(os.environ.get("HA_DB", str(REPO / "instance" / "db" / "hot.db")))
+CONTROL_DB = Path(os.environ.get("HA_CONTROL_DB", str(REPO / "instance" / "db" / "control.db")))
 BROKER = os.environ.get("HA_RECORDING_BROKER", "127.0.0.1")
 BROKER_PORT = int(os.environ.get("HA_RECORDING_BROKER_PORT", "1883"))
 
@@ -217,6 +218,25 @@ def _epoch(ts: str) -> float | None:
         return None
 
 
+def retired_devices(path: Path | None = None) -> set[str]:
+    """Device ids the PWA marked Retired (control.db device_meta, ADR-0014 R8). Decommissioned hardware isn't
+    "not recording", so it joins the ignore list without anyone editing the expectations file. 2026-12-13:
+    hbed_c6 was retired for its replacement and the digest would have listed gas_hbed for 7 days. Best-effort:
+    an unreadable control.db retires nothing."""
+    path = path or CONTROL_DB
+    if not path.exists():
+        return set()
+    try:
+        con = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5)
+        try:
+            return {r[0] for r in con.execute("SELECT device_id FROM device_meta WHERE retired=1")}
+        finally:
+            con.close()
+    except sqlite3.Error as exc:
+        _log(f"device_meta read failed ({exc}) — no devices treated as retired")
+        return set()
+
+
 def read_roster() -> list[Row]:
     """device_last_seen is the spine (it RETAINS dead devices). The registry adds anything that has never
     reported at all — which device_last_seen cannot know about by construction."""
@@ -289,6 +309,7 @@ def _save_state(state: dict) -> None:
 
 def check_once(dry: bool, force_digest: bool = False) -> int:
     exp = load_expectations()
+    exp.ignore |= retired_devices()
     roster = read_roster()
     if not roster:
         _log("EMPTY ROSTER — no device_last_seen rows and no registry; refusing to report 'all clear'")

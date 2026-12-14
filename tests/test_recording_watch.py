@@ -183,3 +183,23 @@ def test_shipped_expectations_file_loads_and_is_sane():
 if __name__ == "__main__":
     from tests._harness import run_module
     raise SystemExit(run_module(globals()))
+
+
+# ── PWA-retired devices are not "not recording" (2026-12-13) ───────────────────────────────────────
+def test_pwa_retired_devices_are_read_from_device_meta(tmp_path):
+    import sqlite3
+    db = tmp_path / "control.db"
+    c = sqlite3.connect(db)
+    c.execute("CREATE TABLE device_meta (device_id TEXT PRIMARY KEY, retired INTEGER NOT NULL DEFAULT 0)")
+    c.executemany("INSERT INTO device_meta VALUES (?, ?)", [("gas_hbed", 1), ("gas_kitchen", 0)])
+    c.commit(); c.close()
+    gone = rw.retired_devices(db)
+    assert gone == {"gas_hbed"}
+    s = rw.classify([row("gas_hbed", 99 * HOUR), row("gas_kitchen", 5)], exp(ignore=gone), NOW)
+    assert [x.device_id for x in s] == ["gas_kitchen"]
+
+
+def test_missing_or_unreadable_control_db_retires_nothing(tmp_path):
+    assert rw.retired_devices(tmp_path / "absent.db") == set()
+    (tmp_path / "junk.db").write_text("not sqlite")
+    assert rw.retired_devices(tmp_path / "junk.db") == set()
