@@ -47,7 +47,7 @@
   ACKs and retries. That addresses all three mechanisms (power save, burst contention, no multicast retry). Keep the
   A/B running a few more days first for the promotion rate.
 
-## 🟡 2026-12-06 — H bed: replace `hbed_c6` (BME680) with the spare SGP41 `sgp41_stdby1` (Hugh)
+## ✅ 2026-12-06 — H bed: replace `hbed_c6` (BME680) with the spare SGP41 `sgp41_stdby1` (Hugh)
 
 Step 1 ✅ (dev2, ~20:58 PST): the spare on .210's USB was the board listed as `sgp40_stdby2`, already announcing as
 `sgp41_stdby1` on v27. It's re-flashed with the PWA flasher's code path (`edge_flash.flash_node`): generic v30,
@@ -95,6 +95,12 @@ gas `sgp41`, the `prod` profile, back online on ha-2 and unclaimed. Manifest ent
   relocate `gas_hbed` → standby. Then close this entry; clear the stale retained `sgp40_stdby2` topics and the
   quarantined desk readings when convenient. Lesson: C6 nodes need the external antenna for Wi-Fi and for BLE GATT
   reach.
+- **✅ 12-13 18:42 PST — retired:** `gas_hbed` is marked **Retired** via the PWA meta API (`PUT /api/v1/devices/gas_hbed/meta`
+  `{retired:true}`; the PWA has no area-move-to-standby, since `staging` isn't a canonical area). Fix @6b37d4e (deployed):
+  ha-recording-watch now skips PWA-retired devices (control.db `device_meta.retired`); before, gas_hbed would have
+  sat in the digest as broken for 7 days. Verified: roster 44, ok=43, gas_hbed gone. History stays in h_bed.
+  Still open, low priority, each needs Hugh's OK: purge the quarantined `SGP41_STDBY1-GAS` desk readings; clear the
+  stale retained `home/edge/sgp40_stdby2/*`.
 - Minor (12-08): `ha-gas-quality-sampler` hits `database is locked` while the 18:00 PST compactor writes (2 lost
   1-min samples/night). Fix: a sqlite busy timeout in the sampler. Not urgent.
 
