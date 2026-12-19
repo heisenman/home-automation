@@ -67,6 +67,7 @@ packages:                            # shared E-series modules (provisioning/ret
 esphome:
   includes:
     - e1004_render.h                 # scanline polygon fill + map fit + text-fit helpers (pure drawing math)
+    - e1004_keys.h                   # key instrumentation: log every edge + click, footer "last key" (diagnostic)
 
 psram:                               # OPI PSRAM is REQUIRED: the 1200x1600 4bpp framebuffer is ~960KB
   mode: octal
@@ -163,7 +164,7 @@ script:
             return;
           }
           if (busy) { ESP_LOGD("redraw", "want redraw (%s) but a refresh is in flight; retry next tick", why); return; }
-          ESP_LOGI("redraw", "redraw: %s", why);
+          ESP_LOGI("redraw", "redraw: %s -> page %d", why, id(g_view) + 1);
           id(epaper).update();
   - id: data_ready                   # rooms.yaml hook (after /panel/rooms + /house + /alerts): pull the map too, decide
     mode: single
@@ -343,11 +344,13 @@ display:
       }
       // ── footer: as-of time · wifi · power ──
       it.horizontal_line(0, H - FOOT, W, BLACK);
-      char ft[96], ts[16] = "--:--";
+      char ft[200], ts[16] = "--:--";
       if (id(sntp_time).now().is_valid()) id(sntp_time).now().strftime(ts, sizeof(ts), "%l:%M %p");
       bool usb = id(charger)->power_good();
-      snprintf(ft, sizeof(ft), "as of %s    wifi %.0f dBm    %s %.2f V", ts, id(wifi_rssi).state,
-               usb ? "USB, batt" : "battery", id(batt_v).state);
+      // key instrumentation (diagnostic): last accepted click, drop once the key behaviour is understood
+      const std::string &lk = e1004::keylog().last;
+      snprintf(ft, sizeof(ft), "as of %s    wifi %.0f dBm    %s %.2f V    key %s", ts, id(wifi_rssi).state,
+               usb ? "USB, batt" : "battery", id(batt_v).state, lk.empty() ? "-" : lk.c_str());
       it.print(W / 2, H - FOOT / 2, id(font_small), BLACK, TextAlign::CENTER, ft);
 
 # Keys — mapping VERIFIED LIVE 2026-12-19 (one press at a time). FRONT position defines the function (Hugh's rule;
@@ -362,29 +365,41 @@ binary_sensor:
     name: "Key 0"                    # FRONT RIGHT (back "left")
     id: btn_green
     pin: { number: GPIO3, mode: { input: true }, inverted: true, allow_other_uses: true }   # ext 10K pull-up
+    on_press:                        # instrumentation: every raw edge, with timing (e1004_keys.h)
+      - lambda: 'e1004::key_edge(0, true);'
+    on_release:
+      - lambda: 'e1004::key_edge(0, false);'
     on_click:
       min_length: 30ms
       max_length: 2000ms
       then:
-        - lambda: 'id(g_view) = (id(g_view) + 1) % 2; id(g_force_draw) = true;'
+        - lambda: 'id(g_view) = (id(g_view) + 1) % 2; id(g_force_draw) = true; e1004::key_action(0, "next page", id(g_view));'
         - script.execute: maybe_redraw
   - platform: gpio
     name: "Key 1"                    # FRONT MIDDLE (back "right")
     id: btn_right
     pin: { number: GPIO4, mode: { input: true }, inverted: true, allow_other_uses: true }
+    on_press:                        # instrumentation: every raw edge, with timing (e1004_keys.h)
+      - lambda: 'e1004::key_edge(1, true);'
+    on_release:
+      - lambda: 'e1004::key_edge(1, false);'
     on_click:
       min_length: 30ms
       max_length: 2000ms
       then:
-        - lambda: 'id(g_force_draw) = true;'
+        - lambda: 'id(g_force_draw) = true; e1004::key_action(1, "refresh", id(g_view));'
         - button.press: fetch_spec   # fetch -> data_ready -> maybe_redraw (forced)
   - platform: gpio
     name: "Key 2"                    # FRONT LEFT (back "refresh")
     id: btn_left
     pin: { number: GPIO5, mode: { input: true }, inverted: true, allow_other_uses: true }
+    on_press:                        # instrumentation: every raw edge, with timing (e1004_keys.h)
+      - lambda: 'e1004::key_edge(2, true);'
+    on_release:
+      - lambda: 'e1004::key_edge(2, false);'
     on_click:
       min_length: 30ms
       max_length: 2000ms
       then:
-        - lambda: 'id(g_view) = (id(g_view) + 1) % 2; id(g_force_draw) = true;'   # 2 pages: prev == next
+        - lambda: 'id(g_view) = (id(g_view) + 1) % 2; id(g_force_draw) = true; e1004::key_action(2, "prev page", id(g_view));'   # 2 pages: prev == next
         - script.execute: maybe_redraw
