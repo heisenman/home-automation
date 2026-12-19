@@ -394,7 +394,7 @@ same board under its old name; ignore it, or clear it with an empty retained pub
 (ESPHome 2026.12.1). Details: [design/e1004-intake.md](design/e1004-intake.md).
 - **Network:** air-gap WiFi at `192.168.1.102`; MQTT on the `.1.200` VIP, topic prefix `e1004-bench/`.
 - **Buses:** I2C0 has `0x44` (SHT40), `0x51` (PCF8563), `0x6B` (SY6974B charger). I2C1 is empty.
-- **Keys:** KEY0 = front right, KEY1 = front middle, KEY2 = front left.
+- **Keys (bindings 2026-12-19 PM, by printed symbol):** KEY0/GPIO3 = right arrow → next page, KEY1/GPIO4 = left arrow → previous page, KEY2/GPIO5 = refresh → fetch + redraw. Every press is logged on `e1004-bench/debug` (tag `key`).
 - **Display:** a full refresh takes ~31 s.
 
 **Re-check (on `.210`):**

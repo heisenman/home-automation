@@ -11,9 +11,9 @@
 
 namespace e1004 {
 
-// Front-position names (the function is defined by the FRONT key; see e1004.yaml key block).
+// Names by the key's printed symbol (Hugh's bindings 2026-12-19; see e1004.yaml key block).
 inline const char *key_name(int k) {
-  static const char *n[3] = {"RIGHT(K0/GPIO3)", "MIDDLE(K1/GPIO4)", "LEFT(K2/GPIO5)"};
+  static const char *n[3] = {"RIGHT-ARROW(K0/GPIO3)", "LEFT-ARROW(K1/GPIO4)", "REFRESH(K2/GPIO5)"};
   return (k >= 0 && k < 3) ? n[k] : "?";
 }
 

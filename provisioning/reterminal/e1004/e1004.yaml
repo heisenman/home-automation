@@ -353,16 +353,16 @@ display:
                usb ? "USB, batt" : "battery", id(batt_v).state, lk.empty() ? "-" : lk.c_str());
       it.print(W / 2, H - FOOT / 2, id(font_small), BLACK, TextAlign::CENTER, ft);
 
-# Keys — mapping VERIFIED LIVE 2026-12-19 (one press at a time). FRONT position defines the function (Hugh's rule;
-# back buttons duplicate them, their printed labels are not honoured). ids btn_green/btn_right/btn_left are the
-# legacy E1001 names sleep.yaml's boot-time OTA-hold check reads — on the E1004 read them as KEY0/KEY1/KEY2:
-#   GPIO3 KEY0 (id btn_green) = front RIGHT  (back "left")    -> NEXT page
-#   GPIO4 KEY1 (id btn_right) = front MIDDLE (back "right")   -> REFRESH: fetch now + force a redraw
-#   GPIO5 KEY2 (id btn_left)  = front LEFT   (back "refresh") -> PREVIOUS page
+# Keys — bindings set by Hugh 2026-12-19 afternoon from instrumented presses (the key's printed SYMBOL defines the
+# function; supersedes the morning "front position" rule). ids btn_green/btn_right/btn_left are the legacy E1001
+# names sleep.yaml's boot-time OTA-hold check reads — on the E1004 read them as KEY0/KEY1/KEY2:
+#   GPIO3 KEY0 (id btn_green) = "right arrow" key -> NEXT page
+#   GPIO4 KEY1 (id btn_right) = "left arrow" key  -> PREVIOUS page
+#   GPIO5 KEY2 (id btn_left)  = "refresh" key     -> REFRESH: fetch now + force a redraw
 # (Back also has BOOT + RESET, not on these GPIOs.)
 binary_sensor:
   - platform: gpio
-    name: "Key 0"                    # FRONT RIGHT (back "left")
+    name: "Key 0"                    # "right arrow" -> next page
     id: btn_green
     pin: { number: GPIO3, mode: { input: true }, inverted: true, allow_other_uses: true }   # ext 10K pull-up
     on_press:                        # instrumentation: every raw edge, with timing (e1004_keys.h)
@@ -376,7 +376,7 @@ binary_sensor:
         - lambda: 'id(g_view) = (id(g_view) + 1) % 2; id(g_force_draw) = true; e1004::key_action(0, "next page", id(g_view));'
         - script.execute: maybe_redraw
   - platform: gpio
-    name: "Key 1"                    # FRONT MIDDLE (back "right")
+    name: "Key 1"                    # "left arrow" -> previous page
     id: btn_right
     pin: { number: GPIO4, mode: { input: true }, inverted: true, allow_other_uses: true }
     on_press:                        # instrumentation: every raw edge, with timing (e1004_keys.h)
@@ -387,10 +387,10 @@ binary_sensor:
       min_length: 30ms
       max_length: 2000ms
       then:
-        - lambda: 'id(g_force_draw) = true; e1004::key_action(1, "refresh", id(g_view));'
-        - button.press: fetch_spec   # fetch -> data_ready -> maybe_redraw (forced)
+        - lambda: 'id(g_view) = (id(g_view) + 1) % 2; id(g_force_draw) = true; e1004::key_action(1, "prev page", id(g_view));'   # 2 pages: prev == next
+        - script.execute: maybe_redraw
   - platform: gpio
-    name: "Key 2"                    # FRONT LEFT (back "refresh")
+    name: "Key 2"                    # "refresh" -> fetch + redraw
     id: btn_left
     pin: { number: GPIO5, mode: { input: true }, inverted: true, allow_other_uses: true }
     on_press:                        # instrumentation: every raw edge, with timing (e1004_keys.h)
@@ -401,5 +401,5 @@ binary_sensor:
       min_length: 30ms
       max_length: 2000ms
       then:
-        - lambda: 'id(g_view) = (id(g_view) + 1) % 2; id(g_force_draw) = true; e1004::key_action(2, "prev page", id(g_view));'   # 2 pages: prev == next
-        - script.execute: maybe_redraw
+        - lambda: 'id(g_force_draw) = true; e1004::key_action(2, "refresh", id(g_view));'
+        - button.press: fetch_spec   # fetch -> data_ready -> maybe_redraw (forced)
