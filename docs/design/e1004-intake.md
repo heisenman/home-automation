@@ -1,6 +1,6 @@
 # E1004 intake — reTerminal E1004 (13.3" colour ePaper) as a status panel + picture frame
 
-**Date:** 2026-12-19  **Status:** Bring-up DONE (bench, `.210` USB); status board = next.  **Owner:** dev.
+**Date:** 2026-12-19  **Status:** Status panel BUILT + live on the bench (map + table); key handling needs an instrumented re-test (FOLLOWUPS 2026-12-19).  **Owner:** dev.
 **Method:** [DEVICE-INTAKE.md](../DEVICE-INTAKE.md). Sibling of the E1001 ([e1001-capability-roadmap.md](e1001-capability-roadmap.md)).
 **Firmware:** [`provisioning/reterminal/e1004/e1004.yaml`](../../provisioning/reterminal/e1004/e1004.yaml), composed from the shared
 [`epaper-common/`](../../provisioning/reterminal/epaper-common/README.md) packages.
@@ -69,7 +69,7 @@ display + render, and keys. Toolchain: the pinned `ghcr.io/esphome/esphome:2026.
 - Boot-gate false trip found + fixed (`50d8b11`): it read the charger before its first poll.
 
 ## Open items
-1. **Status board design** (next) — incl. the house map (below).
+1. **Keys misbehave in use** — page switches sometimes revert; cause unknown. Instrument first (log every edge + action, footer "last key"), re-test one press at a time, then fix. Page 1 map + page 2 table are built and confirmed on the glass (`7170293`).
 2. **Coin cell** — check when the case is opened after dev.
 3. **SHT40 self-heating** — compare against a reference sensor before registering it.
 4. **Battery characterization** — profile the 5000 mAh cell (`tools/e1001_profile.py`) and push as data.
