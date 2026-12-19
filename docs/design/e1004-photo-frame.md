@@ -1,0 +1,96 @@
+# E1004 photo frame — design
+
+Status: **approved plan (Hugh, 2026-12-19); phase 1 in progress.** Parent: [e1004-intake.md](e1004-intake.md).
+
+## Requirements (Hugh, 2026-12-19)
+
+- **Load photos from a computer onto the E1004's microSD card.** The card is the photo library.
+- **The HA server may pass photos through, but must never store them.** In Hugh's words, he's "not ready to make
+  the home automation server my fileserver at the same time." The server keeps no copy and no catalogue.
+- **The PWA does the conversion** (format + resolution are restricted to what the panel can show), so the
+  device only ever receives ready-to-draw images.
+- Defaults chosen while Hugh's answers are pending (change freely): **crop to fill** the portrait screen, with a
+  per-photo **fit (white borders)** option. Card listing / delete in the PWA = phase 2.
+
+## Shape
+
+```
+ browser (PWA)                       ha-2 BFF                         E1004 (air-gap .1.102)
+ ─────────────                       ────────                         ──────────────────────
+ pick photo → resize/crop →          POST /api/v1/e1004/photos        HTTP PUT /photos/<name>.bmp
+ tone → dither to 6 inks →  ──────▶  streams the body through  ──────▶ (token) → write to SD
+ preview (measured inks) →           (no disk write, no copy)          photo page draws BMP from SD
+ 4-bit BMP (~960 KB)
+```
+
+## File format on the card
+
+**4-bit indexed BMP, 1200×1600, portrait, 6 palette entries** (`/sdcard/photos/<name>.bmp`, 960 078 bytes).
+- Palette entries are the **pure** RGB primaries of the six inks (black, white, red, yellow, blue, green),
+  so the `epaper_spi` T133A01 driver's `color_to_index()` maps each one exactly; no further colour work on the device.
+- Still a normal picture file: any computer can open it to see what's on the card.
+- Device draw = read the header's pixel offset, read rows bottom-up, one `draw_pixel_at` per pixel. No decoder.
+- Why not JPEG/PNG on the card: on-device decode + dither of 1200×1600 on an S3 is slow and memory-hungry, and
+  the browser can do better dithering with a live preview.
+
+## Conversion (browser, `server/web/photo_convert.js`, pure ES module)
+
+1. **Resize:** cover-crop (default) or fit, to 1200×1600; landscape photos are cropped/fitted into portrait.
+2. **Tone:** saturation boost + S-curve with highlight compression (the panel's white is a light grey and its
+   colours are dark, so a straight map looks washed out and muddy).
+3. **Dither:** serpentine Floyd–Steinberg against the **measured** ink colours, output = palette index.
+4. **Preview:** render the indices with the measured colours, which approximates the glass.
+
+Starting values, **to be tuned on our glass** with Hugh (they come from someone else's Spectra 6 photo frame,
+measured from photographs, not a colorimeter, and possibly on a different panel):
+
+| Ink | Measured RGB | Source |
+|---|---|---|
+| black | 2, 2, 2 | aitjcize/esp32-photoframe `docs/MEASURED_PALETTE.md` |
+| white | 179, 182, 171 | 〃 |
+| yellow | 201, 184, 0 | 〃 |
+| red | 117, 10, 0 | 〃 |
+| blue | 0, 47, 107 | 〃 |
+| green | 33, 69, 40 | 〃 |
+
+Tone defaults from the same source: S-curve strength 0.9, highlight compress 1.7, midpoint 0.5, saturation 1.2.
+
+## Modules (decomposition, ADR-0020 / Principle 3)
+
+| # | Module | Where | Phase |
+|---|---|---|---|
+| 1 | Converter (resize, tone, dither, preview, BMP encode) — one implementation, used by the PWA and the CLI | `server/web/photo_convert.js` | 1 |
+| 2 | CLI harness for the converter (bench/test; node) | `tools/e1004_photo/convert.mjs` | 1 |
+| 3 | SD card over **shared SPI** — extend `ha_sdcard` with an SDSPI mode (the E1004's card shares the display bus: CS14, MISO8, EN16, DET15) rather than fork it | `firmware/components/ha_sdcard` | 1 |
+| 4 | ESPHome component `e1004_photos`: mount (via `ha_sdcard`), token-gated HTTP upload/list/delete, `draw_bmp4()` | `provisioning/reterminal/epaper-common/components/e1004_photos` | 1 |
+| 5 | Photo page in `e1004.yaml` (page 3; rotation interval as a runtime number) | `provisioning/reterminal/e1004/` | 1 |
+| 6 | BFF pass-through routes (upload, list, delete), streaming, no disk write | `server/api/` | 2 |
+| 7 | PWA photo page (pick, crop/fit, preview, upload, card list) | `server/web/` | 2 |
+
+Phase 1 is proven end to end by converting the two test photos with the CLI and uploading them from `.210`
+straight to the device; phase 2 puts the BFF and PWA in front.
+
+## Reuse (ADR-0025)
+
+- `ha_sdcard` (D1001) — reused and extended (SDSPI mode); its SDMMC/LDO path is P4-only.
+- `cmd/fs` / `fs_ops` (D1001 SD read/write over MQTT) — not reused: it is an IDF-firmware MQTT handler; the
+  E1004 is ESPHome and a 960 KB file wants HTTP streaming, not MQTT chunks. Same idea (named-file put/list/delete).
+- ESPHome 2026.12's `storage`/`filesystem` components have no SD block device yet (RAM disk only), and its IDF
+  build excludes fatfs/sdmmc by default → the component calls `esp32.require_fatfs()` and re-includes sdmmc.
+- `epaper_spi` T133A01 driver — drawing uses the public `draw_pixel_at`; no driver changes.
+
+## Conformance (docs/CONFORMANCE.md)
+
+The E1004 gains an ability: **stores user content pushed to it.** It is not an enrolled signing node (C does not
+bind — same as the D1001), and a photo is not actuation (B does not bind). Still:
+- The upload endpoint **SHALL** require a bearer token (secret in `instance/`, indexed in `docs/SECRETS.md`,
+  compiled in from `secrets.yaml`, never in git or logs), and accept only `.bmp` names matching `[A-Za-z0-9_-]{1,40}`
+  (no paths), with a size cap.
+- The BFF routes are admin-gated like other device-admin routes, and stream without writing to disk.
+- Security once-over before phase 2 ships.
+
+## Open
+
+- Tune the palette and tone on the glass with the two test photos.
+- Hugh's answers: crop vs fit default; card listing/delete in the PWA (assumed yes, phase 2).
+- Rotation: how often photo mode changes picture (≥ 1 min; each change is a ~31 s full refresh).
