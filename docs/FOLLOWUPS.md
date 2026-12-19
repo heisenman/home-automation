@@ -7,7 +7,7 @@
 > is superseded: the real cluster is **.210 (dev/bridge) ↔ ha-2 (air-gap dictator)**. Verify state live/`git`,
 > not from these notes (they are suspect leads).
 
-## 🟡 2026-12-19 — reTerminal E1004 status panel: built, keys fixed; photo frame phase 1 live; next = PWA loader
+## 🟡 2026-12-19 — reTerminal E1004 status panel: built, keys fixed; photo frame live (phase 2 on ha-2); next = Hugh's PWA click-through
 
 Bench unit `e1004-bench` on `.210` USB (air-gap `192.168.1.102`). Full record: [design/e1004-intake.md](design/e1004-intake.md);
 re-check: [runbook Entry 7](runbook-device-verification.md).
@@ -21,8 +21,11 @@ re-check: [runbook Entry 7](runbook-device-verification.md).
   next, GPIO4 left arrow = prev, GPIO5 refresh = fetch+redraw. Key logging stays on (debug topic, tag `key`).
 - **✅ Photo frame phase 1 (2026-12-19, `91dc05b`):** SD over the shared SPI bus, token-gated upload, page 3 = photo,
   refresh = next photo. Both test photos uploaded from `.210` and verified on the glass by Hugh.
-- **🔴 RESUME HERE — photo frame phase 2:** BFF pass-through routes (no disk write) + PWA photo page (pick,
-  crop/fit, preview, upload, card list/delete) + security once-over. Open to Hugh: crop vs fit default; card list in PWA.
+- **✅ Photo frame phase 2 built + live on ha-2 (2026-12-19, `85836a5`):** PWA 🖼 Photos (admin) — per-photo crop/fit
+  preview at intake, upload, card list with thumbnails, Show now, Delete; BFF relays only (no copy). Token on ha-2 at
+  `instance/e1004_photo_token`. Security once-over in the design doc.
+- **🔴 RESUME HERE — Hugh's click-through of the PWA photo page** (first real use from his browser; no browser on .210
+  to test the UI). Then: panel placement + rename `e1004-bench` → `e1004-<area>` (update `HA_E1004_URL` if its IP changes).
 - **Open, lower priority:** coin cell unknown (don't open the case during dev); SHT40 reads ~29.7 °C (self-heat?);
   battery curve is the E1001's as a placeholder; new-GCC `-Wformat`/`-Wdangling-reference` in the shared JSON
   lambdas; optional E1001 OTA to pick up the boot-gate fix; photo-frame track (PWA loader: browser converts, BFF relays without keeping a copy, SD card is the library; planning)
