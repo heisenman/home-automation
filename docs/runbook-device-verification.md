@@ -387,3 +387,33 @@ timeout 30 mosquitto_sub -h localhost -t 'home/edge/sgp41_stdby1/gas/#' -v -C 2 
 
 **Gotchas:** the broker may still hold an old `home/edge/sgp40_stdby2/hello` that says v25 and SGP40. That's the
 same board under its old name; ignore it, or clear it with an empty retained publish.
+
+## Entry 7 — The E1004 bench panel (`e1004-bench`) runs our ESPHome firmware
+
+**Asserted state (2026-12-19 ~04:15 PST):** the reTerminal E1004 on `.210` USB runs `provisioning/reterminal/e1004/e1004.yaml`
+(ESPHome 2026.12.1). Details: [design/e1004-intake.md](design/e1004-intake.md).
+- **Network:** air-gap WiFi at `192.168.1.102`; MQTT on the `.1.200` VIP, topic prefix `e1004-bench/`.
+- **Buses:** I2C0 has `0x44` (SHT40), `0x51` (PCF8563), `0x6B` (SY6974B charger). I2C1 is empty.
+- **Keys:** KEY0 = front right, KEY1 = front middle, KEY2 = front left.
+- **Display:** a full refresh takes ~31 s.
+
+**Re-check (on `.210`):**
+```sh
+timeout 12 mosquitto_sub -h 192.168.1.200 -t 'e1004-bench/sensor/+/state' -t 'e1004-bench/binary_sensor/+/state' -v -W 10
+mosquitto_pub -h 192.168.1.200 -t e1004-bench/button/scan_i2c/command -m PRESS
+timeout 8 mosquitto_sub -h 192.168.1.200 -t e1004-bench/sensor/i2c_devices/state -v -W 6
+```
+
+**Expected:**
+- **Sensors:** `uptime` climbing; `power_good` ON and `input_source` set while on USB; `battery_voltage` ~3.6–4.2.
+- **I2C scan:** `i2c0:0x44 i2c0:0x51 i2c0:0x6B` and nothing on `i2c1`.
+- **Keys:** each key press shows ON then OFF on exactly one of `key_0`/`key_1`/`key_2`.
+
+**Gotchas:**
+- **Opening the serial port resets the board** (DTR/RTS), so watch MQTT rather than serial when uptime matters.
+- **Early boot is invisible on MQTT.** Anything logged before the broker connects (boot-gate, RTC read) only
+  shows on serial.
+- **Sensor values aren't on the serial log** in this ESPHome version. Read them from MQTT.
+- **SHT40 runs hot** on the bench (~29.7 °C while fast-charging), so don't read it as the room temperature.
+- **Key-mapping checks:** press one key at a time, with the person naming each key. A batch "left to right"
+  sequence was misread once.

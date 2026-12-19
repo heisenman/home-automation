@@ -168,6 +168,7 @@ A device's contract is the **union** of the abilities it exercises. Illustrative
 |---|---|---|
 | **D1001** (P4 panel) | A, C?†, D, E, F, H, I, J | Universal + A, D, E, F, H, I, J (†panel is *not* an enrolled signing node — it takes ops MQTT commands, not signed directives — so C/G do not bind; see [beachhead_main.c:568](../provisioning/reterminal/beachhead/main/beachhead_main.c#L568)) |
 | **E1001** (S3 ePaper) | A, E, F, G(display-only), I, J | Universal + A, E, F, I, J + G best-effort (wall clock, degrades gracefully) |
+| **E1004** (S3 colour ePaper) | A, D, E, F, G(display-only), I, J | Universal + A, D, E, F, I, J + G best-effort — see [design/e1004-intake.md](design/e1004-intake.md) |
 | **ESP32-C6 relay** | A, C, D, G, I, J | Universal + A, C, D, G(required by C), I, J |
 | **Dictator / standby box** | H, K (+ owns all authority) | Universal + H, K |
 
