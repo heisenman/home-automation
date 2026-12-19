@@ -1,10 +1,12 @@
 # Shared reTerminal E-series ePaper package (status data: fetch /panel/rooms + /house + /alerts from the BFF (ADR-0019 tier b)). Included via `packages:` by
 # e1001/e1001.yaml and e1004/e1004.yaml. Split VERBATIM from e1001.yaml (2026-12-19).
-# Requires substitutions: bff_base_url. Requires ids: epaper, uptime_s (base.yaml), buzzer_chime (buzzer.yaml).
+# Requires substitutions: bff_base_url, fetch_interval. Requires ids: epaper, uptime_s (base.yaml),
+# buzzer_chime (buzzer.yaml), and a device-owned script `data_ready` (runs after each fetch: the device decides
+# whether/when to redraw — the E1001 just redraws; the E1004 redraws only on visible change, rate-limited).
 # The device file owns the RENDER (display lambda); this package owns the DATA (g_room_* / g_alerts / g_scene).
 
 interval:
-  - interval: 10min                  # auto-refresh the server spec every 10 min WHEN PLUGGED IN; skip on battery
+  - interval: ${fetch_interval}      # auto-refresh the server spec (E1001 10min, E1004 10s) WHEN PLUGGED IN; skip on battery
     then:                            # (an ePaper full-refresh costs power — only worth it on wall/USB, Hugh 2026-07-18)
       - if:
           condition:
@@ -158,7 +160,7 @@ button:
                 then:
                   - script.execute: buzzer_chime
             - lambda: 'id(g_alert_crit_prev) = id(g_alert_crit);'
-            - component.update: epaper
+            - script.execute: data_ready              # device-owned redraw policy (was: unconditional epaper update)
   - platform: template
     name: "Test Alert"               # dev affordance: inject a fake critical alert to preview the banner
     on_press:

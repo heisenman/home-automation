@@ -55,6 +55,7 @@ substitutions:
   status_led_pin: "GPIO6"
   status_led_inverted: "false"
   charger_i2c: "bus_i2c1"
+  fetch_interval: "10min"           # rooms.yaml auto-refresh cadence (on wall power)
 
 packages:                            # shared E-series modules (provisioning/reterminal/epaper-common/)
   base: !include ../epaper-common/base.yaml
@@ -65,6 +66,11 @@ packages:                            # shared E-series modules (provisioning/ret
   buzzer: !include ../epaper-common/buzzer.yaml
   rooms: !include ../epaper-common/rooms.yaml
   sht40: !include ../epaper-common/sht40.yaml
+
+script:
+  - id: data_ready                   # rooms.yaml hook, run after each fetch: the E1001 always redraws (its behavior
+    then:                            # before the split — the E1004 instead redraws only on visible change)
+      - component.update: epaper
 
 esphome:
   on_boot:

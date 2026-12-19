@@ -1,4 +1,4 @@
-# Seeed reTerminal E1004 — BRING-UP (status-mode track; photo frame is a later, SD-local track).
+# Seeed reTerminal E1004 — STATUS PANEL: page 1 house map, page 2 room table (photo frame = later, SD-local track).
 # Board: ESP32-S3R8 (8MB octal PSRAM), 32MB flash. Panel: 13.3" E Ink Spectra 6 (T133A01), 1200x1600 PORTRAIT
 # native, 6 colours (black/white/red/green/blue/yellow). Needs ESPHome >= 2026.7.0 for the epaper_spi T133A01
 # driver -> build with the PINNED image (the E1001 stays on its proven image):
@@ -50,6 +50,7 @@ substitutions:
   status_led_pin: "GPIO48"
   status_led_inverted: "false"
   charger_i2c: "bus_i2c0"
+  fetch_interval: "10s"             # check the server every 10s; REDRAW only on visible change (policy below)
 
 packages:                            # shared E-series modules (provisioning/reterminal/epaper-common/)
   base: !include ../epaper-common/base.yaml
@@ -60,6 +61,12 @@ packages:                            # shared E-series modules (provisioning/ret
   buzzer: !include ../epaper-common/buzzer.yaml
   rooms: !include ../epaper-common/rooms.yaml
   sht40: !include ../epaper-common/sht40.yaml
+  house_map: !include ../epaper-common/house_map.yaml
+
+
+esphome:
+  includes:
+    - e1004_render.h                 # scanline polygon fill + map fit + text-fit helpers (pure drawing math)
 
 psram:                               # OPI PSRAM is REQUIRED: the 1200x1600 4bpp framebuffer is ~960KB
   mode: octal
@@ -69,80 +76,315 @@ spi:
   clk_pin: GPIO7
   mosi_pin: GPIO9
 
+# ── Redraw policy (Hugh 2026-12-19) ────────────────────────────────────────────────────────────────────────────
+# Check the server every 10s (fetch_interval), but a full Spectra 6 refresh takes ~31s and flashes, so REDRAW only
+# when what's ON SCREEN changed, at most once per Redraw Gap (default 15 min). Exceptions that draw at once:
+# alerts changed, a key press (page change / front-middle force), or the first frame that has data.
+# The display lambda records what it drew (g_sig_drawn / g_alert_sig_drawn / g_last_draw_ms), so a request the
+# driver drops while busy is simply retried on the next 10s tick (the flags stay set until a frame really renders).
+globals:
+  - id: g_view                       # 0 = house map (page 1), 1 = room table (page 2)
+    type: int
+    restore_value: false
+    initial_value: '0'
+  - id: g_sig_now                    # signature of what the CURRENT page would show right now
+    type: std::string
+    restore_value: false
+  - id: g_alert_sig_now
+    type: std::string
+    restore_value: false
+  - id: g_sig_drawn                  # ...and of what is actually on the glass
+    type: std::string
+    restore_value: false
+  - id: g_alert_sig_drawn
+    type: std::string
+    restore_value: false
+  - id: g_drawn_has_data             # false until a frame with server data has rendered
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+  - id: g_force_draw                 # key press: draw on the next tick regardless of the gap (cleared by the render)
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+  - id: g_last_draw_ms               # millis() when the last frame was rendered
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
+  - id: g_redraw_gap_s               # minimum gap between data-driven redraws; runtime (Redraw Gap number), persisted
+    type: int
+    restore_value: true
+    initial_value: '900'
+
+script:
+  - id: compute_sig                  # what the current page would show, at the precision it shows it
+    then:
+      - lambda: |-
+          std::string s = "v" + std::to_string(id(g_view)) + "|";
+          if (id(g_view) == 0) {
+            s += id(g_map_ok) ? "ok|" : "nomap|";
+            auto &nm = id(g_map_name);
+            for (size_t i = 0; i < nm.size(); i++)
+              s += nm[i] + ":" + e1004::fmt_f(id(g_map_temp_c)[i]) + ":" + e1004::fmt_rh(id(g_map_hum)[i]) + ":" +
+                   std::to_string(id(g_map_band)[i]) + ";";
+            auto &sn = id(g_side_name);
+            for (size_t i = 0; i < sn.size(); i++) {
+              float h = id(g_side_hum)[i];
+              s += sn[i] + ":" + e1004::fmt_f(id(g_side_temp_c)[i]) + ":" + (std::isnan(h) ? "" : std::to_string((int) lroundf(h))) + ";";
+            }
+          } else {
+            auto &rn = id(g_room_name);
+            for (size_t i = 0; i < rn.size(); i++)
+              s += rn[i] + ":" + id(g_room_temp)[i] + ":" + id(g_room_hum)[i] + ":" + id(g_room_dew)[i] + ":" +
+                   id(g_room_air)[i] + ":" + id(g_room_note)[i] + ";";
+          }
+          id(g_sig_now) = s;
+          std::string a = id(g_alert_crit) ? "C|" : "|";
+          for (auto &l : id(g_alerts)) a += l + ";";
+          id(g_alert_sig_now) = a;
+  - id: maybe_redraw                 # the policy: decide whether this tick draws
+    then:
+      - script.execute: compute_sig
+      - script.wait: compute_sig
+      - lambda: |-
+          uint32_t now = millis();
+          bool busy = id(g_last_draw_ms) != 0 && now - id(g_last_draw_ms) < 35000;   // a ~31s refresh in flight
+          bool has_data = !id(g_room_name).empty() || id(g_map_ok);
+          bool changed = id(g_sig_now) != id(g_sig_drawn);
+          bool gap_ok = now - id(g_last_draw_ms) >= (uint32_t) id(g_redraw_gap_s) * 1000;
+          const char *why = nullptr;
+          if (id(g_force_draw)) why = "key press";
+          else if (has_data && !id(g_drawn_has_data)) why = "first data";
+          else if (id(g_alert_sig_now) != id(g_alert_sig_drawn)) why = "alerts changed";
+          else if (changed && gap_ok) why = "content changed, gap elapsed";
+          if (!why) {
+            if (changed) ESP_LOGD("redraw", "content changed; waiting for gap (%us left)",
+                                  (unsigned) ((uint32_t) id(g_redraw_gap_s) - (now - id(g_last_draw_ms)) / 1000));
+            return;
+          }
+          if (busy) { ESP_LOGD("redraw", "want redraw (%s) but a refresh is in flight; retry next tick", why); return; }
+          ESP_LOGI("redraw", "redraw: %s", why);
+          id(epaper).update();
+  - id: data_ready                   # rooms.yaml hook (after /panel/rooms + /house + /alerts): pull the map too, decide
+    mode: single
+    then:
+      - script.execute: fetch_map
+      - script.wait: fetch_map
+      - script.execute: maybe_redraw
+
+interval:
+  - interval: 10s                    # retry pending draws (forced / alerts) even if a fetch is skipped (on battery)
+    then:
+      - if:
+          condition: { lambda: 'return id(g_force_draw) || id(g_alert_sig_now) != id(g_alert_sig_drawn);' }
+          then:
+            - script.execute: maybe_redraw
+
+number:
+  - platform: template
+    name: "Redraw Gap"               # e1004-bench/number/redraw_gap/command  (seconds) — min gap between data redraws
+    id: num_redraw_gap
+    unit_of_measurement: s
+    min_value: 60
+    max_value: 3600
+    step: 60
+    lambda: 'return id(g_redraw_gap_s);'
+    set_action:
+      - lambda: 'id(g_redraw_gap_s) = (int) x;'
+
 font:
   - file: "../epaper-common/fonts/DejaVuSans-Bold.ttf"
     id: font_title
-    size: 56
+    size: 48
   - file: "../epaper-common/fonts/DejaVuSans-Bold.ttf"
     id: font_val
-    size: 44
+    size: 40
     glyphs: " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~°"
   - file: "../epaper-common/fonts/DejaVuSans.ttf"
     id: font_label
-    size: 32
+    size: 30
+    glyphs: " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~°"
+  - file: "../epaper-common/fonts/DejaVuSans-Bold.ttf"
+    id: font_map_name
+    size: 26
+  - file: "../epaper-common/fonts/DejaVuSans.ttf"
+    id: font_small
+    size: 20
+    glyphs: " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~°"
 
 display:
   - platform: epaper_spi
     id: epaper
     model: Seeed-reTerminal-E1004    # T133A01 dual-CS; pins = model defaults (see header)
-    update_interval: never           # draw on demand (fetch / button / boot)
-    # BRING-UP RENDER (step 3): 6-colour swatches + the live room list, to prove panel + data path and to time a
-    # full refresh. The real status board (step 4) replaces this lambda.
+    update_interval: never           # draws are driven by the redraw policy above (and keys / boot)
     lambda: |-
-      int w = it.get_width(), h = it.get_height();
-      const Color C_BLACK(0, 0, 0), C_WHITE(255, 255, 255), C_RED(255, 0, 0),
-                  C_GREEN(0, 255, 0), C_BLUE(0, 0, 255), C_YELLOW(255, 255, 0);
-      it.fill(C_WHITE);
+      const int W = it.get_width(), H = it.get_height();               // 1200 x 1600 portrait
+      const Color BLACK(0, 0, 0), WHITE(255, 255, 255), RED(255, 0, 0), YELLOW(255, 255, 0);
+      // record what this frame shows (the policy compares against it); clears a pending forced draw
+      id(g_sig_drawn) = id(g_sig_now); id(g_alert_sig_drawn) = id(g_alert_sig_now);
+      id(g_drawn_has_data) = !id(g_room_name).empty() || id(g_map_ok);
+      id(g_force_draw) = false; id(g_last_draw_ms) = millis();
+      it.fill(WHITE);
       if (id(g_pp_charge_me)) {
-        it.print(w / 2, h / 2, id(font_title), C_RED, TextAlign::CENTER, "LOW BATTERY - CHARGE ME");
+        it.print(W / 2, H / 2, id(font_title), RED, TextAlign::CENTER, "LOW BATTERY - CHARGE ME");
         return;
       }
-      it.print(w / 2, 20, id(font_title), C_BLACK, TextAlign::TOP_CENTER, "reTerminal E1004 bring-up");
-      struct Sw { Color c; const char *n; } sw[6] = {{C_BLACK, "black"}, {C_WHITE, "white"}, {C_RED, "red"},
-                                                     {C_GREEN, "green"}, {C_BLUE, "blue"}, {C_YELLOW, "yellow"}};
-      int sx = 40, sy = 110, sww = (w - 80) / 6, swh = 160;
-      for (int i = 0; i < 6; i++) {
-        it.filled_rectangle(sx + i * sww, sy, sww - 10, swh, sw[i].c);
-        it.rectangle(sx + i * sww, sy, sww - 10, swh, C_BLACK);
-        it.print(sx + i * sww + (sww - 10) / 2, sy + swh + 8, id(font_label), C_BLACK, TextAlign::TOP_CENTER, sw[i].n);
+      int y = 0;
+      // ── alert banner (both pages): red = critical, yellow = other ──
+      if (id(g_pp_warned) || !id(g_alerts).empty()) {
+        bool crit = id(g_pp_warned) || id(g_alert_crit);
+        std::string bt = id(g_pp_warned) ? std::string("LOW BATTERY - charge me") : id(g_alerts)[0];
+        if (!id(g_pp_warned) && id(g_alerts).size() > 1) bt += "  (+" + std::to_string(id(g_alerts).size() - 1) + " more)";
+        if (bt.size() > 60) bt.resize(60);
+        it.filled_rectangle(0, 0, W, 72, crit ? RED : YELLOW);
+        it.print(W / 2, 36, id(font_label), crit ? WHITE : BLACK, TextAlign::CENTER, bt.c_str());
+        y = 72;
       }
-      int y = sy + swh + 70;
-      if (!id(g_alerts).empty())
-        { it.print(40, y, id(font_label), id(g_alert_crit) ? C_RED : C_BLUE, id(g_alerts)[0].c_str()); y += 50; }
-      int n = (int) id(g_room_name).size();
-      if (n == 0) it.print(40, y, id(font_label), C_BLACK, "no room data yet (press any key to fetch)");
-      for (int i = 0; i < n && y < h - 120; i++, y += 54) {
-        it.print(40, y, id(font_val), C_BLACK, id(g_room_name)[i].c_str());
-        it.print(w - 360, y, id(font_val), C_BLACK, TextAlign::TOP_RIGHT, id(g_room_temp)[i].c_str());
-        it.print(w - 40, y, id(font_val), C_GREEN, TextAlign::TOP_RIGHT, id(g_room_air)[i].c_str());
-      }
-      char ft[64];
-      snprintf(ft, sizeof(ft), "uptime %.0fs   wifi %.0f dBm   batt %.2f V",
-               id(uptime_s).state, id(wifi_rssi).state, id(batt_v).state);
-      it.print(w / 2, h - 30, id(font_label), C_BLACK, TextAlign::BOTTOM_CENTER, ft);
+      // ── header: scene · page ──
+      std::string scene = id(g_scene).empty() ? "House" : id(g_scene);
+      it.print(24, y + 14, id(font_title), BLACK, scene.c_str());
+      it.print(W - 24, y + 28, id(font_label), BLACK, TextAlign::TOP_RIGHT,
+               id(g_view) == 0 ? "map  1/2" : "rooms  2/2");
+      y += 84;
+      it.horizontal_line(0, y, W, BLACK); it.horizontal_line(0, y + 1, W, BLACK);
+      const int FOOT = 56, top = y + 16, bot = H - FOOT - 8;
 
-# Keys. ids btn_green/btn_right/btn_left are the LEGACY E1001 names that sleep.yaml's boot-time OTA-hold check
-# reads; on the E1004 they are just KEY0/KEY1/KEY2. Mapping VERIFIED LIVE 2026-12-19: one press at a time, Hugh
-# naming each key, recorded over MQTT; every press fired exactly one input (confirms the AND-gate wiring):
-#   GPIO3 KEY0 = front RIGHT  touch  + back button labelled "left"
-#   GPIO4 KEY1 = front MIDDLE touch  + back button labelled "right"
-#   GPIO5 KEY2 = front LEFT   touch  + back button labelled "refresh"
-# The back LABELS disagree with the front. Hugh's rule (2026-12-19): THE FRONT WINS — key functions are defined
-# by FRONT position; the back buttons just duplicate them (their printed labels are not honoured).
-# (Back also has BOOT + RESET, not on these GPIOs.) Bring-up UI: any click = fetch.
+      if (id(g_view) == 0) {
+        // ── PAGE 1: house map (main floor) + side tiles (no-outline rooms) + legend ──
+        const int MAP_W = 760, SIDE_X = MAP_W + 40;
+        if (!id(g_map_ok) || id(g_map_poly).empty()) {
+          it.print(MAP_W / 2, (top + bot) / 2, id(font_label), BLACK, TextAlign::CENTER, "map not loaded yet");
+        } else {
+          auto &polys = id(g_map_poly);
+          e1004::MapXf t = e1004::fit_polys(polys, 16, top, MAP_W - 32, bot - top);
+          for (size_t i = 0; i < polys.size(); i++) {          // fills first, outlines on top
+            int b = id(g_map_band)[i];
+            if (b == 3) e1004::fill_poly(it, polys[i], t, YELLOW);            // Fair
+            else if (b == 1 || b == 2) e1004::fill_poly(it, polys[i], t, RED); // Poor / Very poor
+          }                                                                    // Excellent/Good/none: white
+          for (auto &p : polys) e1004::outline_poly(it, p, t, BLACK, 3);
+          for (size_t i = 0; i < polys.size(); i++) {
+            int x1, y1, x2, y2; e1004::poly_bbox(polys[i], t, x1, y1, x2, y2);
+            int bw = x2 - x1 - 12, bh = y2 - y1 - 8;
+            int cx = id(g_map_lx)[i] >= 0 ? t.x(id(g_map_lx)[i]) : (x1 + x2) / 2;
+            int cy = id(g_map_ly)[i] >= 0 ? t.y(id(g_map_ly)[i]) : (y1 + y2) / 2;
+            cx = std::max(x1 + 6, std::min(cx, x2 - 6)); cy = std::max(y1 + 4, std::min(cy, y2 - 4));
+            Color tc = (id(g_map_band)[i] == 1 || id(g_map_band)[i] == 2) ? WHITE : BLACK;
+            // Fit ladder (Hugh 2026-12-19): name / temp / RH stacked; when it doesn't fit, drop RH first, then the
+            // name — the temperature always stays. Never shrink below the small font.
+            std::string nm = id(g_map_name)[i], tf = e1004::fmt_f(id(g_map_temp_c)[i]),
+                        rh = e1004::fmt_rh(id(g_map_hum)[i]);
+            auto *nfont = e1004::text_fits(it, id(font_map_name), nm, bw, bh) ? id(font_map_name)
+                        : e1004::text_fits(it, id(font_small), nm, bw, bh) ? id(font_small) : nullptr;
+            std::vector<e1004::Line> full, cands[4];
+            if (nfont) full.push_back({nfont, nm});
+            if (!tf.empty()) full.push_back({id(font_val), tf});
+            if (!rh.empty()) full.push_back({id(font_label), rh});
+            cands[0] = full;                                                   // name + temp + RH
+            for (auto &l : full) if (l.font != id(font_label)) cands[1].push_back(l);   // drop RH
+            for (auto &l : full) if (l.font == id(font_val)) cands[2].push_back(l);     // temp only
+            if (tf.empty() && nfont) cands[3].push_back({nfont, nm});                   // no reading: name only
+            for (auto &c : cands)
+              if (!c.empty() && e1004::stack_fits(it, c, bw, bh)) { e1004::draw_stack(it, c, cx, cy, tc); break; }
+                                                             // nothing fits: outline only
+          }
+        }
+        it.vertical_line(MAP_W + 8, top, bot - top, BLACK);
+        int sy = top;
+        for (size_t i = 0; i < id(g_side_name).size() && sy < bot - 360; i++) {
+          it.rectangle(SIDE_X, sy, W - SIDE_X - 24, 132, BLACK);
+          it.print(SIDE_X + 16, sy + 12, id(font_label), BLACK, id(g_side_name)[i].c_str());
+          it.print(SIDE_X + 16, sy + 56, id(font_val), BLACK, e1004::fmt_f(id(g_side_temp_c)[i]).c_str());
+          float hm = id(g_side_hum)[i];
+          if (!std::isnan(hm)) {
+            char hb[12]; snprintf(hb, sizeof(hb), "%d%%", (int) lroundf(hm));
+            it.print(W - 40, sy + 64, id(font_label), BLACK, TextAlign::TOP_RIGHT, hb);
+          }
+          sy += 152;
+        }
+        int ly = std::max(sy + 20, bot - 290);              // legend: what colour means
+        it.print(SIDE_X, ly, id(font_label), BLACK, "Air quality");
+        struct Lg { Color c; const char *t; } lg[3] = {{WHITE, "Good / Excellent"}, {YELLOW, "Fair"}, {RED, "Poor"}};
+        for (int k = 0; k < 3; k++) {
+          int ry = ly + 50 + k * 64;
+          it.filled_rectangle(SIDE_X, ry, 48, 48, lg[k].c);
+          it.rectangle(SIDE_X, ry, 48, 48, BLACK);
+          it.print(SIDE_X + 64, ry + 24, id(font_label), BLACK, TextAlign::CENTER_LEFT, lg[k].t);
+        }
+        it.print(SIDE_X, ly + 50 + 3 * 64, id(font_small), BLACK, "no colour = no sensor or good air");
+      } else {
+        // ── PAGE 2: room table (from /panel/rooms) ──
+        int n = (int) id(g_room_name).size();
+        if (n == 0) {
+          it.print(W / 2, (top + bot) / 2, id(font_label), BLACK, TextAlign::CENTER, "no room data yet");
+        } else {
+          const int X_ROOM = 24, X_TEMP = 560, X_HUM = 720, X_DEW = 880, X_AIR = 920;
+          it.print(X_ROOM, top, id(font_small), BLACK, "Room");
+          it.print(X_TEMP, top, id(font_small), BLACK, TextAlign::TOP_RIGHT, "Temp");
+          it.print(X_HUM, top, id(font_small), BLACK, TextAlign::TOP_RIGHT, "Hum");
+          it.print(X_DEW, top, id(font_small), BLACK, TextAlign::TOP_RIGHT, "Dew");
+          it.print(X_AIR, top, id(font_small), BLACK, "Air");
+          int ry = top + 34, rowh = std::min(110, (bot - ry) / n);
+          it.horizontal_line(0, ry, W, BLACK);
+          for (int i = 0; i < n; i++) {
+            int cy = ry + 8;
+            std::string rm = id(g_room_name)[i]; if (rm.size() > 22) rm.resize(22);
+            it.print(X_ROOM, cy, id(font_val), BLACK, rm.c_str());
+            it.print(X_TEMP, cy, id(font_val), BLACK, TextAlign::TOP_RIGHT, id(g_room_temp)[i].c_str());
+            it.print(X_HUM, cy, id(font_val), BLACK, TextAlign::TOP_RIGHT, id(g_room_hum)[i].c_str());
+            it.print(X_DEW, cy, id(font_val), BLACK, TextAlign::TOP_RIGHT, id(g_room_dew)[i].c_str());
+            it.print(X_AIR, cy, id(font_label), BLACK, id(g_room_air)[i].c_str());
+            std::string nt = id(g_room_note)[i]; if (nt.size() > 80) nt.resize(80);
+            if (!nt.empty() && rowh >= 84) it.print(X_ROOM + 8, cy + 50, id(font_small), BLACK, nt.c_str());
+            ry += rowh;
+            it.horizontal_line(0, ry, W, BLACK);
+          }
+        }
+      }
+      // ── footer: as-of time · wifi · power ──
+      it.horizontal_line(0, H - FOOT, W, BLACK);
+      char ft[96], ts[16] = "--:--";
+      if (id(sntp_time).now().is_valid()) id(sntp_time).now().strftime(ts, sizeof(ts), "%l:%M %p");
+      bool usb = id(charger)->power_good();
+      snprintf(ft, sizeof(ft), "as of %s    wifi %.0f dBm    %s %.2f V", ts, id(wifi_rssi).state,
+               usb ? "USB, batt" : "battery", id(batt_v).state);
+      it.print(W / 2, H - FOOT / 2, id(font_small), BLACK, TextAlign::CENTER, ft);
+
+# Keys — mapping VERIFIED LIVE 2026-12-19 (one press at a time). FRONT position defines the function (Hugh's rule;
+# back buttons duplicate them, their printed labels are not honoured). ids btn_green/btn_right/btn_left are the
+# legacy E1001 names sleep.yaml's boot-time OTA-hold check reads — on the E1004 read them as KEY0/KEY1/KEY2:
+#   GPIO3 KEY0 (id btn_green) = front RIGHT  (back "left")    -> NEXT page
+#   GPIO4 KEY1 (id btn_right) = front MIDDLE (back "right")   -> REFRESH: fetch now + force a redraw
+#   GPIO5 KEY2 (id btn_left)  = front LEFT   (back "refresh") -> PREVIOUS page
+# (Back also has BOOT + RESET, not on these GPIOs.)
 binary_sensor:
   - platform: gpio
     name: "Key 0"                    # FRONT RIGHT (back "left")
     id: btn_green
     pin: { number: GPIO3, mode: { input: true }, inverted: true, allow_other_uses: true }   # ext 10K pull-up
-    on_click: { min_length: 30ms, max_length: 2000ms, then: [ button.press: fetch_spec ] }
+    on_click:
+      min_length: 30ms
+      max_length: 2000ms
+      then:
+        - lambda: 'id(g_view) = (id(g_view) + 1) % 2; id(g_force_draw) = true;'
+        - script.execute: maybe_redraw
   - platform: gpio
     name: "Key 1"                    # FRONT MIDDLE (back "right")
     id: btn_right
     pin: { number: GPIO4, mode: { input: true }, inverted: true, allow_other_uses: true }
-    on_click: { min_length: 30ms, max_length: 2000ms, then: [ button.press: fetch_spec ] }
+    on_click:
+      min_length: 30ms
+      max_length: 2000ms
+      then:
+        - lambda: 'id(g_force_draw) = true;'
+        - button.press: fetch_spec   # fetch -> data_ready -> maybe_redraw (forced)
   - platform: gpio
     name: "Key 2"                    # FRONT LEFT (back "refresh")
     id: btn_left
     pin: { number: GPIO5, mode: { input: true }, inverted: true, allow_other_uses: true }
-    on_click: { min_length: 30ms, max_length: 2000ms, then: [ button.press: fetch_spec ] }
+    on_click:
+      min_length: 30ms
+      max_length: 2000ms
+      then:
+        - lambda: 'id(g_view) = (id(g_view) + 1) % 2; id(g_force_draw) = true;'   # 2 pages: prev == next
+        - script.execute: maybe_redraw
