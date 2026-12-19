@@ -1,6 +1,6 @@
 # E1004 photo frame — design
 
-Status: **approved plan (Hugh, 2026-12-19); phase 1 in progress.** Parent: [e1004-intake.md](e1004-intake.md).
+Status: **phase 1 DONE + verified on the glass (Hugh, 2026-12-19: "photos look great, refresh advances through them"; `91dc05b`). Phase 2 (BFF pass-through + PWA page) next.** Parent: [e1004-intake.md](e1004-intake.md).
 
 ## Requirements (Hugh, 2026-12-19)
 
@@ -91,6 +91,17 @@ bind — same as the D1001), and a photo is not actuation (B does not bind). Sti
 
 ## Open
 
-- Tune the palette and tone on the glass with the two test photos.
+- Palette/tone: the published starting values looked great on our glass with both test photos — keep unless a photo shows a problem.
 - Hugh's answers: crop vs fit default; card listing/delete in the PWA (assumed yes, phase 2).
 - Rotation: how often photo mode changes picture (≥ 1 min; each change is a ~31 s full refresh).
+
+## Phase 1 learnings (gotchas)
+
+- ESPHome 2026.12 builds IDF with **fatfs/sdmmc excluded, VFS dir ops disabled and FAT 8.3-only** — a component needs
+  `esp32.require_fatfs()`, `esp32.require_vfs_dir()` (else `rename`/`unlink`/`mkdir`/`opendir` fail with ENOSYS while
+  `fopen`/`fwrite` work — misleading) and `CONFIG_FATFS_LFN_HEAP`.
+- `web_server_idf` registers only GET/POST/OPTIONS, and only sends status 200 204 400 401 403 404 409 422 503 —
+  anything else goes out as **500** with your body.
+- A raw (non-form) POST body reaches a custom handler in chunks via `handleBody`, then `handleRequest`.
+- Card detect GPIO15 reads 0 with a card fitted (active-low, verified live); power EN GPIO16 is active-high.
+- Upload ≈ 4.7 s per photo from `.210`; the card is written only while the display is idle.

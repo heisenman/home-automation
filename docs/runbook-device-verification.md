@@ -396,6 +396,9 @@ same board under its old name; ignore it, or clear it with an empty retained pub
 - **Buses:** I2C0 has `0x44` (SHT40), `0x51` (PCF8563), `0x6B` (SY6974B charger). I2C1 is empty.
 - **Keys (bindings 2026-12-19 PM, by printed symbol):** KEY0/GPIO3 = right arrow → next page, KEY1/GPIO4 = left arrow → previous page, KEY2/GPIO5 = refresh → fetch + redraw. A press during a refresh (~31 s) is ignored and logged `IGNORED`. Every press is logged on `e1004-bench/debug` (tag `key`).
 - **Display:** a full refresh takes ~31 s.
+- **Photo frame (2026-12-19, `91dc05b`):** microSD mounted over the shared SPI bus; page 3 shows photos from `/sdcard/photos`.
+  Re-check (read-only): `curl -s -H "Authorization: Bearer $(cat instance/e1004_photo_token)" http://192.168.1.102/photos`
+  → `"mounted":true` and the photo names. Boot log (`e1004-bench/debug`, tag `e1004_photos`) shows `card-detect GPIO15 level=0` and the count.
 
 **Re-check (on `.210`):**
 ```sh
