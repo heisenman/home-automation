@@ -22,10 +22,13 @@ esphome:
     - priority: 450                  # ADR-0024 §6 boot-gate: below the cold-start floor ON BATTERY, hold the ePaper
       then:                          # dark (its inrush is the load we're gating). Force one ADC sample first (vbat_adc_en
         - component.update: batt_v   # is on at pri 600). Safe default: if no reading / on wall, allow the display.
-        - delay: 300ms
+        - component.update: charger  # power_good() is a CACHED read (false until the first poll) -> poll it NOW, or
+        - delay: 300ms               # a board on USB reads "on battery" at boot (seen on the E1004 bring-up 2026-12-19).
         - lambda: |-
             float bv = id(batt_v).state;
-            if (std::isnan(bv)) return;
+            // No reading yet: NaN, or an implausible <2.5V (the ADC reads 0 before the sense rail settles; a real 1S
+            // Li-ion cell below 2.5V is already past its protection cut-off and could not be running this code).
+            if (std::isnan(bv) || bv < 2.5f) return;
             int mv = (int)(bv * 1000.0f + 0.5f);
             if (!id(charger)->power_good() && mv < id(g_boot_gate_mv)) {
               id(g_pp_dark) = true;
