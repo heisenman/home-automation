@@ -1,0 +1,44 @@
+# Shared reTerminal E-series ePaper package (buzzer: chime on critical alert / low battery, easy-disable). Included via `packages:` by
+# e1001/e1001.yaml and e1004/e1004.yaml. Split VERBATIM from e1001.yaml (2026-12-19).
+# No substitutions. Buzzer = GPIO45 on both E1001 and E1004 (schematic-confirmed).
+
+script:
+  - id: buzzer_chime                 # fire a short chime for a critical alert / low-battery warn. EASY-DISABLE
+    then:                            # ([[feedback-audio-easy-disable]]): silent no-op unless g_buzzer_en (Buzzer Enable).
+      - if:
+          condition: { lambda: 'return id(g_buzzer_en);' }
+          then:
+            - rtttl.play: "chime:d=8,o=6,b=180:c,e"
+
+output:
+  - platform: ledc                     # buzzer PWM. Schematic sheet 6: BUZ1 MLT-8530 (passive magnetic) via Q7
+    pin: GPIO45                        # (BC817 NPN, base<-R98<-IO45, NON-inverted: IO45 high = tone). rtttl sets freq.
+    id: buzzer_out                     # GPIO45 is a strapping pin -> only driven post-boot (buzzer idle = safe).
+
+rtttl:                               # tone/melody player on the buzzer PWM output (roadmap COULD #3)
+  id: buzzer
+  output: buzzer_out
+
+globals:
+  # --- buzzer (roadmap COULD #3): easy-disable master gate + critical-alert rising-edge tracking ---
+  - id: g_buzzer_en                  # master enable (VERY easy to disable): Buzzer Enable switch, persisted
+    type: bool
+    restore_value: true
+    initial_value: 'true'
+
+switch:
+  - platform: template
+    name: "Buzzer Enable"            # VERY easy to disable: e1001-bench/switch/buzzer_enable/command  ON|OFF
+    id: sw_buzzer_enable             # master gate for the critical-alert / low-battery chime (persisted)
+    lambda: 'return id(g_buzzer_en);'
+    restore_mode: DISABLED           # g_buzzer_en is the persisted source of truth; the switch just views/sets it
+    turn_on_action:
+      - lambda: 'id(g_buzzer_en) = true;  ESP_LOGW("buzzer", "alerts audible (runtime)");'
+    turn_off_action:
+      - lambda: 'id(g_buzzer_en) = false; ESP_LOGW("buzzer", "alerts MUTED (runtime)");'
+
+button:
+  - platform: template
+    name: "Test Buzzer"              # fire the chime (respects Buzzer Enable) — e1001-bench/button/test_buzzer/command
+    on_press:
+      - script.execute: buzzer_chime

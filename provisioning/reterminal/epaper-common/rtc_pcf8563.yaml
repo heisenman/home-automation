@@ -1,0 +1,26 @@
+# Shared reTerminal E-series ePaper package (clock: PCF8563 RTC holdover + SNTP (E1004)). Included via `packages:` by
+# e1001/e1001.yaml and e1004/e1004.yaml. Split VERBATIM from e1001.yaml (2026-12-19).
+# Requires substitutions: timezone, ntp_server. Requires i2c bus_i2c0 (base.yaml).
+
+esphome:
+  on_boot:
+    - priority: 400                  # RTC holdover: sync the system clock FROM the PCF8563 at boot (i2c + the rtc
+      then:                          # component are up by now) so the pri-100 first frame already shows the wall clock.
+        - pcf8563.read_time: rtc_time
+
+time:                                # clock: PCF8563 RTC (coin-cell holdover) as the boot source + SNTP to correct.
+  - platform: pcf8563                # RTC @0x51: read at boot (on_boot pri 400) so the FIRST ePaper frame has the
+    id: rtc_time                     # wall clock INSTANTLY on wake — before WiFi/SNTP — and it survives battery removal.
+    address: 0x51
+    i2c_id: bus_i2c0
+    timezone: "${timezone}"
+    update_interval: never           # read once explicitly at boot; SNTP owns correction thereafter (no RTC-read stomp)
+  - platform: sntp                   # LAN time authority (.210): corrects RTC drift + writes it back on each sync.
+    id: sntp_time                    # renders guard on .is_valid(); the RTC keeps the system clock valid across sleeps.
+    timezone: "${timezone}"
+    servers:
+      - ${ntp_server}
+    on_time_sync:
+      then:
+        - pcf8563.write_time:
+            id: rtc_time

@@ -1,0 +1,119 @@
+# Shared reTerminal E-series ePaper package (deep-sleep wake cycle + OTA escape hatch + runtime sleep controls). Included via `packages:` by
+# e1001/e1001.yaml and e1004/e1004.yaml. Split VERBATIM from e1001.yaml (2026-12-19).
+# Requires substitutions: sleep_default, sleep_dur_default_s, grace_default_s.
+# Requires ids: btn_green/btn_right/btn_left (device buttons on GPIO3/4/5), fetch_spec (rooms.yaml).
+
+esphome:
+  on_boot:
+    - priority: 900                  # EARLIEST: block auto deep-sleep so OTA is always reachable. We enter sleep
+      then:                          # EXPLICITLY at the end of the wake cycle (priority -200) and only if enabled.
+        - deep_sleep.prevent: ds
+    - priority: -200                 # LAST: P4e Step 1 — read the buttons AFTER the display draw and settle time.
+      then:                          # Held button at boot => "stay awake for OTA" (the escape hatch for Step 2's sleep).
+        - delay: 300ms               # let the gpio binary_sensors publish their initial state before we read them
+        - if:
+            condition:
+              lambda: 'return id(btn_green).state || id(btn_right).state || id(btn_left).state;'
+            then:
+              - lambda: 'id(g_stay_awake) = true;'
+              - lambda: 'ESP_LOGW("ota", "BUTTON HELD AT BOOT -> STAY-AWAKE (OTA mode). Deep-sleep will be gated.");'
+              - binary_sensor.template.publish: { id: ota_hold, state: true }
+            else:
+              - lambda: 'ESP_LOGI("ota", "no button held at boot -> normal wake (Step 2: would deep-sleep).");'
+              - binary_sensor.template.publish: { id: ota_hold, state: false }
+        # P4e Step 2 — battery-mode wake cycle. Same automation as the button check above (sequential, no race):
+        # only sleeps if enabled AND no button held. In DEV (sleep_enable=false) this whole branch is skipped.
+        - if:
+            condition:
+              lambda: 'return id(g_sleep_enable) && !id(g_stay_awake);'
+            then:
+              - button.press: fetch_spec         # wake -> fetch fresh spec + alerts (fetch_spec redraws the ePaper)
+              - delay: !lambda 'return (uint32_t) id(g_awake_grace_s) * 1000;'  # runtime awake window (s->ms)
+              - lambda: 'ESP_LOGW("sleep", "wake cycle done -> deep-sleep for %ds", id(g_sleep_dur_s));'
+              - deep_sleep.allow: ds             # clear the boot-time prevent, then enter timer sleep
+              - deep_sleep.enter:
+                  id: ds
+                  sleep_duration: !lambda 'return (uint32_t) id(g_sleep_dur_s) * 1000;'  # runtime cadence (s->ms)
+
+deep_sleep:                          # P4e Step 2: timer + button wake. Prevented at boot (pri 900); entered
+  id: ds                             # explicitly at the end of the wake cycle, only when g_sleep_enable.
+  sleep_duration: 15min              # static fallback; the runtime g_sleep_dur_s overrides this at each enter()
+  esp32_ext1_wakeup:                 # Step 2b: press ANY user button to wake. Schematic sheet 6/9 confirms
+    mode: ANY_LOW                    # external 10K pull-ups (R30/R34/R36) to SYS_3V3 on KEY0/1/2 -> pins held HIGH
+    pins:                            # through deep sleep (SYS_3V3 stays up) -> ANY_LOW is spurious-wake-safe with
+      - number: GPIO3                # NO RTC pull-up needed. A held button at wake still trips the OTA escape hatch;
+        allow_other_uses: true       # a quick tap just wakes -> fetch -> render -> re-sleep after awake_grace.
+      - number: GPIO4
+        allow_other_uses: true
+      - number: GPIO5
+        allow_other_uses: true
+
+globals:
+  - id: g_stay_awake                 # P4e Step 1: set true when a button is HELD at boot -> gate deep-sleep.
+    type: bool                       # The OTA escape hatch on a deep-sleep device. Step 1 only DETECTS + reports
+    restore_value: false             # this (no sleep yet); Step 2's deep_sleep will consult it before sleeping.
+    initial_value: 'false'
+  - id: g_sleep_enable               # P4e battery-mode flag. RUNTIME (Sleep Enable switch) + PERSISTED across the
+    type: bool                       # deep-sleep reboots (restore_value). DEV first-boot=false -> always awake.
+    restore_value: true
+    initial_value: '${sleep_default}'
+  - id: g_sleep_dur_s                # timer sleep duration (s); RUNTIME (Sleep Duration number), persisted.
+    type: int
+    restore_value: true
+    initial_value: '${sleep_dur_default_s}'
+  - id: g_awake_grace_s              # awake window (s) per wake; RUNTIME (Awake Grace number), persisted.
+    type: int
+    restore_value: true
+    initial_value: '${grace_default_s}'
+
+# ── Runtime deep-sleep controls (toggle/tune battery mode over MQTT — NO reflash) ──────
+# g_sleep_enable / g_sleep_dur_s / g_awake_grace_s are the persisted source of truth; these just view+set them.
+switch:
+  - platform: template
+    name: "Sleep Enable"             # e1001-bench/switch/sleep_enable/command  ON|OFF
+    id: sw_sleep_enable              # ON = battery mode (sleeps between wakes); OFF = always awake (dev/OTA)
+    lambda: 'return id(g_sleep_enable);'
+    restore_mode: DISABLED           # the global is persisted (restore_value), so the switch must not fight it
+    turn_on_action:
+      - lambda: 'id(g_sleep_enable) = true;  ESP_LOGW("sleep", "battery mode ON (runtime)");'
+    turn_off_action:
+      - lambda: 'id(g_sleep_enable) = false; ESP_LOGW("sleep", "battery mode OFF (runtime, always-awake)");'
+
+number:
+  - platform: template
+    name: "Sleep Duration"           # e1001-bench/number/sleep_duration/command  (seconds); applies next sleep
+    id: num_sleep_dur
+    unit_of_measurement: s
+    min_value: 20
+    max_value: 3600
+    step: 5
+    lambda: 'return id(g_sleep_dur_s);'
+    set_action:
+      - lambda: 'id(g_sleep_dur_s) = (int) x;'
+  - platform: template
+    name: "Awake Grace"              # e1001-bench/number/awake_grace/command  (seconds); awake window per wake
+    id: num_awake_grace              # FLOOR 10s: MUST stay > safe_mode boot_is_good_after (6s) so a healthy wake
+    unit_of_measurement: s           # clears the boot-loop counter before deep-sleep (else false safe-mode trip).
+    min_value: 10
+    max_value: 300
+    step: 5
+    lambda: 'return id(g_awake_grace_s);'
+    set_action:
+      - lambda: 'id(g_awake_grace_s) = (int) x;'
+
+binary_sensor:
+  # P4e Step 1: reports whether a button was HELD at boot (=> stay-awake/OTA mode). Observable over MQTT at
+  # e1001-bench/binary_sensor/ota_hold_mode/state — this is how we prove the escape hatch BEFORE enabling sleep.
+  - platform: template
+    name: "OTA Hold Mode"
+    id: ota_hold
+
+button:
+  - platform: template
+    name: "Test Sleep"               # P4e bisect: isolate the deep_sleep MECHANISM from the on_boot wake-cycle.
+    on_press:                        # trigger over MQTT; device should drop offline then return after sleep_duration.
+      - lambda: 'ESP_LOGW("sleep", "Test Sleep pressed -> allow+enter deep sleep now (%ds)", id(g_sleep_dur_s));'
+      - deep_sleep.allow: ds
+      - deep_sleep.enter:
+          id: ds
+          sleep_duration: !lambda 'return (uint32_t) id(g_sleep_dur_s) * 1000;'

@@ -1,0 +1,354 @@
+# Shared reTerminal E-series ePaper package (power: battery sense, SY6974B charger, ADR-0024 profile + safety policy, edge power event). Included via `packages:` by
+# e1001/e1001.yaml and e1004/e1004.yaml. Split VERBATIM from e1001.yaml (2026-12-19).
+# Requires substitutions: edge_node, charger_i2c, batt_soc_lut, prof_*, pp_debounce, pp_recheck_s.
+# Requires ids: epaper (device display), ds (sleep.yaml), buzzer_chime (buzzer.yaml), sb_relay (ble_relay.yaml).
+
+esphome:
+  on_boot:
+    - priority: 600                  # NOT 800: at 800 the gpio output isn't constructed yet → turn_on no-ops →
+      then:                          # rail never powered → ADC reads 0. 600 = after components, per the ref config.
+        - output.turn_on: vbat_adc_en  # power the battery-sense divider (held on in beachhead; gated later)
+    - priority: 500                  # battery-profile self-heal: if the restored LUT is ever corrupt (bad
+      then:                          # persist / first boot race), revert to the baked default so SoC can't brick.
+        - lambda: |-
+            bool ok = id(g_soc_lut)[0] >= 2500 && id(g_soc_lut)[20] <= 4400;
+            for (int i = 1; i < 21 && ok; i++) if (id(g_soc_lut)[i] <= id(g_soc_lut)[i - 1]) ok = false;
+            if (!ok) {
+              static const int dl[21] = {${batt_soc_lut}};
+              for (int i = 0; i < 21; i++) id(g_soc_lut)[i] = dl[i];
+              id(g_prof_version) = "v1"; id(g_prof_method) = "baked"; id(g_prof_pushed) = false;
+              ESP_LOGW("battprof", "restored LUT invalid -> reverted to baked default");
+            }
+    - priority: 450                  # ADR-0024 §6 boot-gate: below the cold-start floor ON BATTERY, hold the ePaper
+      then:                          # dark (its inrush is the load we're gating). Force one ADC sample first (vbat_adc_en
+        - component.update: batt_v   # is on at pri 600). Safe default: if no reading / on wall, allow the display.
+        - delay: 300ms
+        - lambda: |-
+            float bv = id(batt_v).state;
+            if (std::isnan(bv)) return;
+            int mv = (int)(bv * 1000.0f + 0.5f);
+            if (!id(charger)->power_good() && mv < id(g_boot_gate_mv)) {
+              id(g_pp_dark) = true;
+              ESP_LOGW("battpp", "boot-gate: cell %dmV < gate %dmV on battery -> holding display DARK", mv, id(g_boot_gate_mv));
+            }
+    - priority: -100                 # after everything is up: one-shot draw (update_interval is 'never', ePaper style)
+      then:                          # ...unless the boot-gate (pri 450) held us dark to avoid the display inrush.
+        - if:
+            condition: { lambda: 'return !id(g_pp_dark);' }
+            then:
+              - component.update: epaper
+
+mqtt:
+  on_connect:                        # re-assert the retained active-profile status on every (re)connect. The
+    - delay: 5s                      # 5s settle: publishing INSIDE the connect callback races the client setup
+    - script.execute: publish_profile   # and gets dropped — let MQTT fully come up first, then publish retained.
+  # ADR-0024 §5 loadable battery profile — same cmd/profile protocol as the D1001 (profile_apply_task):
+  #   "get"     -> republish the retained /profile status
+  #   "default" -> revert to the baked-in default (baked ${...}) and clear the pushed flag
+  #   <JSON>    -> validate (21-pt ascending LUT + ordered floors) -> hot-swap + persist -> ack applied/rejected
+  on_message:
+    - topic: ${device_name}/cmd/profile
+      then:
+        - lambda: |-
+            if (x == "get") { id(publish_profile)->execute(); return; }
+            if (x == "default") {
+              static const int dl[21] = {${batt_soc_lut}};
+              for (int i = 0; i < 21; i++) id(g_soc_lut)[i] = dl[i];
+              id(g_off_display_off_mv) = ${prof_off_display_off}; id(g_off_usb_mv) = ${prof_off_usb};
+              id(g_off_charging_mv) = ${prof_off_charging}; id(g_run_floor_mv) = ${prof_run_floor};
+              id(g_warn_mv) = ${prof_warn}; id(g_warn_clear_mv) = ${prof_warn_clear};
+              id(g_boot_gate_mv) = ${prof_boot_gate}; id(g_boot_release_mv) = ${prof_boot_release};
+              id(g_prof_version) = "v1"; id(g_prof_date) = "${prof_date}"; id(g_prof_method) = "baked";
+              id(g_prof_pushed) = false;
+              id(mqtt_client)->publish("${device_name}/ack", std::string("{\"profile\":\"reset-to-default\"}"));
+              id(publish_profile)->execute();
+              id(epaper)->update();
+              return;
+            }
+            // else: a pushed profile JSON. Extract into temporaries, validate, THEN commit (never half-apply).
+            int tmp[21]; int nlut = 0;
+            int od = 0, ou = 0, oc = 0, rf = 0, wm = 0, wc = 0, bg = 0, br = 0;
+            std::string ver, dat, met, err;
+            bool ok = json::parse_json(x, [&](JsonObject root) -> bool {
+              ver = root["version"] | ""; if (ver.empty()) { err = "no version"; return false; }
+              dat = root["date"] | ""; met = root["method"] | "";
+              od = root["off_display_off_mv"] | 0; ou = root["off_usb_mv"] | 0; oc = root["off_charging_mv"] | 0;
+              rf = root["run_floor_mv"] | 0; wm = root["warn_mv"] | 0; wc = root["warn_clear_mv"] | 0;
+              bg = root["boot_gate_mv"] | 0; br = root["boot_release_mv"] | 0;
+              JsonArray lut = root["lut"].as<JsonArray>();
+              if (lut.isNull()) { err = "no lut"; return false; }
+              for (JsonVariant v : lut) { if (nlut < 21) tmp[nlut] = v.as<int>(); nlut++; }
+              if (nlut != 21) { err = "lut must be 21 pts"; return false; }
+              for (int i = 1; i < 21; i++) if (tmp[i] <= tmp[i - 1]) { err = "lut not ascending"; return false; }
+              if (!(rf <= wm && wm <= wc)) { err = "floors unordered"; return false; }
+              if (bg > br) { err = "boot floors unordered"; return false; }
+              return true;
+            });
+            char ack[96];
+            if (!ok) {
+              snprintf(ack, sizeof(ack), "{\"profile\":\"rejected\",\"err\":\"%s\"}",
+                       err.empty() ? "bad json" : err.c_str());
+              id(mqtt_client)->publish("${device_name}/ack", std::string(ack));
+              ESP_LOGW("battprof", "rejected pushed profile: %s", err.empty() ? "bad json" : err.c_str());
+              return;
+            }
+            for (int i = 0; i < 21; i++) id(g_soc_lut)[i] = tmp[i];
+            id(g_off_display_off_mv) = od; id(g_off_usb_mv) = ou; id(g_off_charging_mv) = oc;
+            id(g_run_floor_mv) = rf; id(g_warn_mv) = wm; id(g_warn_clear_mv) = wc;
+            id(g_boot_gate_mv) = bg; id(g_boot_release_mv) = br;
+            id(g_prof_version) = ver; id(g_prof_date) = dat;
+            id(g_prof_method) = met.empty() ? std::string("pushed") : met;
+            id(g_prof_pushed) = true;
+            snprintf(ack, sizeof(ack), "{\"profile\":\"applied\",\"version\":\"%s\"}", ver.c_str());
+            id(mqtt_client)->publish("${device_name}/ack", std::string(ack));
+            ESP_LOGW("battprof", "applied profile %s (%s): lut %d..%d mV", ver.c_str(),
+                     id(g_prof_method).c_str(), tmp[0], tmp[20]);
+            id(publish_profile)->execute();
+            id(epaper)->update();
+
+# Edge-node event publisher (Stage 1). Reusable script: emits the canonical home/edge/<node>/event envelope
+# (schema 1, kind:power). Called on real power_good transitions AND from the Test Edge buttons. Mirrors the
+# D1001's power_ctx_publish (beachhead_main.c:597); the coordinator's event-reconcile consumes home/edge/+/event
+# and rebalances coverage on relaying->false (rollup-ladder-and-replica-sync.md:190).
+script:
+  - id: publish_edge_event           # emits the envelope for id(g_pub_wall); caller sets g_pub_wall then executes
+    then:
+      - lambda: |-
+          bool w = id(g_pub_wall);
+          std::string p = std::string(
+            "{\"schema\":1,\"node\":\"${edge_node}\",\"kind\":\"power\",\"ts\":\"\",\"state\":{\"on_wall\":")
+            + (w ? "true" : "false")
+            + ",\"relaying\":" + (w ? "true" : "false")   // relaying gated on wall power (BLE = Stage 2)
+            + ",\"censusing\":false}}";                    // E1001 is not a recovery/census node (ADR-0019)
+          id(mqtt_client)->publish("home/edge/${edge_node}/event", p, 1, true);
+          ESP_LOGW("edge", "published home/edge/${edge_node}/event on_wall=%s", w ? "true" : "false");
+
+  # ADR-0024 §5: publish the active battery profile RETAINED on ${device_name}/profile (mirrors the D1001's
+  # publish_profile). Full schema + a `source` tag so tools/d1001_profile_push.py --get can read it back.
+  - id: publish_profile
+    then:
+      - lambda: |-
+          auto n = [](int v) { return std::to_string(v); };
+          std::string j = "{\"version\":\"" + id(g_prof_version) + "\",\"date\":\"" + id(g_prof_date) +
+            "\",\"method\":\"" + id(g_prof_method) + "\",\"source\":\"" +
+            (id(g_prof_pushed) ? std::string("pushed") : std::string("default")) + "\"," +
+            "\"off_display_off_mv\":" + n(id(g_off_display_off_mv)) + ",\"off_usb_mv\":" + n(id(g_off_usb_mv)) +
+            ",\"off_charging_mv\":" + n(id(g_off_charging_mv)) + ",\"run_floor_mv\":" + n(id(g_run_floor_mv)) +
+            ",\"warn_mv\":" + n(id(g_warn_mv)) + ",\"warn_clear_mv\":" + n(id(g_warn_clear_mv)) +
+            ",\"boot_gate_mv\":" + n(id(g_boot_gate_mv)) + ",\"boot_release_mv\":" + n(id(g_boot_release_mv)) +
+            ",\"lut\":[";
+          for (int i = 0; i < 21; i++) { if (i) j += ","; j += n(id(g_soc_lut)[i]); }
+          j += "]}";
+          id(mqtt_client)->publish("${device_name}/profile", j, 1, true);   // qos1, retained
+          ESP_LOGW("battprof", "published /profile %s source=%s", id(g_prof_version).c_str(),
+                   id(g_prof_pushed) ? "pushed" : "default");
+
+interval:
+  # ADR-0024 §3/§4/§6 safety monitor. On-battery only (on wall = charging = safe -> inert during USB dev). The
+  # lambda folds one reading into the state machine + sets intent flags; the if-blocks actuate (a bare lambda
+  # can't call components). Thresholds come from the loaded profile's floors (g_*_mv), so this holds pre-curve.
+  - interval: 10s
+    then:
+      - lambda: |-
+          float bv = id(batt_v).state;
+          if (std::isnan(bv)) return;
+          int mv = (int)(bv * 1000.0f + 0.5f);
+          bool wall = id(charger)->power_good();
+          // recover a boot-gate dark hold once charging or climbed past the release floor
+          if (id(g_pp_dark) && (wall || mv >= id(g_boot_release_mv))) { id(g_pp_dark) = false; id(g_pp_do_redraw) = true; }
+          if (wall) {                                   // plugged/charging: safe -> clear warn, reset streak
+            id(g_pp_low_streak) = 0;
+            if (id(g_pp_warned)) { id(g_pp_warned) = false; id(g_pp_do_redraw) = true; }
+            return;
+          }
+          if (mv <= id(g_warn_mv) && !id(g_pp_warned)) { id(g_pp_warned) = true; id(g_pp_do_warn) = true; }
+          else if (mv >= id(g_warn_clear_mv) && id(g_pp_warned)) { id(g_pp_warned) = false; id(g_pp_do_redraw) = true; }
+          if (mv <= id(g_run_floor_mv)) { if (++id(g_pp_low_streak) >= ${pp_debounce}) id(g_pp_do_shutdown) = true; }
+          else                         { id(g_pp_low_streak) = 0; }
+      - if:
+          condition: { lambda: 'return id(g_pp_do_warn);' }   # chime on entering the low-battery warn band
+          then:
+            - script.execute: buzzer_chime
+      - if:
+          condition: { lambda: 'return id(g_pp_do_warn) || id(g_pp_do_redraw);' }
+          then:
+            - lambda: 'id(g_pp_do_warn) = false; id(g_pp_do_redraw) = false;'
+            - component.update: epaper
+      - if:
+          condition: { lambda: 'return id(g_pp_do_shutdown);' }
+          then:
+            - lambda: |-
+                id(g_pp_do_shutdown) = false; id(g_pp_charge_me) = true;
+                ESP_LOGW("battpp", "run floor reached on battery -> CHARGE ME + deep-sleep-at-floor %ds", ${pp_recheck_s});
+            - component.update: epaper                 # paint CHARGE ME once; e-ink then holds it at ~0 power
+            - deep_sleep.allow: ds
+            - deep_sleep.enter: { id: ds, sleep_duration: !lambda 'return (uint32_t) ${pp_recheck_s} * 1000;' }
+
+globals:
+  - id: g_edge_wall                  # edge-node: last-published on_wall (-1 unknown / 0 batt / 1 wall) for edge-only pub
+    type: int
+    restore_value: false
+    initial_value: '-1'
+  - id: g_pub_wall                   # edge-node: the on_wall value the publish script should emit (set by caller)
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+  # --- ADR-0024 battery profile: versioned, runtime-loadable DATA (push over MQTT, no reflash). Same schema
+  # + cmd/profile protocol as the D1001 (ha_battery_profile_rt). All restore_value: true -> a pushed profile
+  # PERSISTS across reboots via ESPHome preferences (RestoringGlobals: int[]/int/bool memcpy-persist, std::string
+  # via RestoringGlobalStringComponent). Baked ${...} defaults are used only on first boot / after "default". ---
+  - id: g_soc_lut                    # V->SoC LUT: 21 pts base-frame mV, ascending; index i -> SoC 5*i %
+    type: int[21]
+    restore_value: true
+    initial_value: '{${batt_soc_lut}}'
+  - id: g_off_display_off_mv         # state offsets (mV above base frame); normalize removes them before the LUT
+    type: int
+    restore_value: true
+    initial_value: '${prof_off_display_off}'
+  - id: g_off_usb_mv
+    type: int
+    restore_value: true
+    initial_value: '${prof_off_usb}'
+  - id: g_off_charging_mv
+    type: int
+    restore_value: true
+    initial_value: '${prof_off_charging}'
+  - id: g_run_floor_mv               # safety floors (base-frame mV) — stored for the E3 power policy (ADR-0024 §3/4/6)
+    type: int
+    restore_value: true
+    initial_value: '${prof_run_floor}'
+  - id: g_warn_mv
+    type: int
+    restore_value: true
+    initial_value: '${prof_warn}'
+  - id: g_warn_clear_mv
+    type: int
+    restore_value: true
+    initial_value: '${prof_warn_clear}'
+  - id: g_boot_gate_mv
+    type: int
+    restore_value: true
+    initial_value: '${prof_boot_gate}'
+  - id: g_boot_release_mv
+    type: int
+    restore_value: true
+    initial_value: '${prof_boot_release}'
+  - id: g_prof_version               # provenance (ADR-0024: every profile is auditable) — persisted strings
+    type: std::string
+    restore_value: true
+    initial_value: '"v1"'
+  - id: g_prof_date
+    type: std::string
+    restore_value: true
+    initial_value: '"${prof_date}"'
+  - id: g_prof_method
+    type: std::string
+    restore_value: true
+    initial_value: '"baked"'
+  - id: g_prof_pushed                # false = baked default is live, true = a runtime-pushed profile is live
+    type: bool
+    restore_value: true
+    initial_value: 'false'
+  # --- ADR-0024 safety-policy runtime state (LUT-free: acts on the profile's mV floors, valid before any curve) ---
+  - id: g_pp_low_streak              # consecutive sub-run-floor samples (debounce before deep-sleep-at-floor)
+    type: int
+    restore_value: false
+    initial_value: '0'
+  - id: g_pp_warned                  # in the warn band -> renderer shows a LOW BATTERY banner
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+  - id: g_pp_dark                    # boot-gate held the ePaper dark (cell below cold-start floor at boot)
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+  - id: g_pp_charge_me               # at the run floor -> renderer paints the full-screen CHARGE ME frame
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+  - id: g_pp_do_warn                 # monitor->action intent flags (lambda decides; if-blocks actuate the components)
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+  - id: g_pp_do_redraw
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+  - id: g_pp_do_shutdown
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+
+# --- SY6974B charger (module: components/sy6974b) — status readout + control API for battery profiling ---
+sy6974b:
+  id: charger
+  i2c_id: ${charger_i2c}
+  address: 0x6B
+  update_interval: 30s
+  disable_watchdog: false            # watchdog stays at 40s HW default; the profiler kicks it during a run so a
+                                     # profiler crash auto-recovers (WD expiry -> EN_HIZ=0 -> input reconnects)
+  charge_status:
+    name: "Charge Status"            # not_charging / pre_charge / fast_charge / done (REG08 CHRG_STAT)
+  bus_status:
+    name: "Input Source"             # no_input / usb_sdp / usb_cdp / usb_dcp / ... (REG08 BUS_STAT)
+  power_good:
+    name: "Power Good"               # REG08 PG_STAT — valid input present = ON WALL POWER
+    # EDGE-NODE presence (Stage 1). Edge-only publish (change, not level — mirrors the D1001 power_ctx), and it
+    # fires on the boot state-publish too (g_edge_wall starts -1) so the coordinator gets our state on join.
+    on_state:
+      - lambda: |-
+          int n = x ? 1 : 0;
+          if (n == id(g_edge_wall)) return;   // publish only on a real wall<->battery transition
+          id(g_edge_wall) = n;
+          id(g_pub_wall) = (n == 1);
+          id(sb_relay)->set_enabled(n == 1);  // Stage 2: only relay BLE on wall power (pause on battery)
+          id(publish_edge_event)->execute();
+  charging:
+    name: "Charging"                 # derived: fast/pre-charge phase
+
+sensor:
+  # Battery cell voltage. Divider is x2 (ADC reads Vbat/2); enable held on above.
+  # This is raw voltage only — SoC/normalization/policy is the ha_battery reuse discussion, deferred on purpose.
+  - platform: adc
+    pin: GPIO1
+    name: "Battery Voltage"
+    id: batt_v
+    attenuation: 12db
+    update_interval: 10s             # 10s: feeds the ADR-0024 safety monitor (was 60s)
+    filters:
+      - multiply: 2.0                # divider x2 -> cell V
+      - median:                      # ADR-0024 §1: symmetric filter, robust to a load-step spike (NOT one-way/latching)
+          window_size: 5
+          send_every: 1
+          send_first_at: 1
+
+output:
+  - platform: gpio
+    pin: GPIO21
+    id: vbat_adc_en
+
+button:
+  # ADR-0024 safety-policy validation on USB (the monitor is inert on wall power): exercise the render actions.
+  - platform: template
+    name: "Test PP Warn"             # toggle the LOW BATTERY warn banner (e1001-bench/button/test_pp_warn/command)
+    on_press:
+      - lambda: 'id(g_pp_warned) = !id(g_pp_warned); id(g_pp_charge_me) = false;'
+      - component.update: epaper
+  - platform: template
+    name: "Test PP ChargeMe"         # toggle the full-screen CHARGE ME floor frame (no sleep, for eyeballing)
+    on_press:
+      - lambda: 'id(g_pp_charge_me) = !id(g_pp_charge_me); id(g_pp_warned) = false;'
+      - component.update: epaper
+  # Edge-node test hooks: simulate a wall<->battery transition WITHOUT physically unplugging (HIZ won't fake it
+  # — VBUS stays present in HIZ, so power_good stays ON, which is correct). Validates the envelope + the
+  # coordinator's rebalance end-to-end. Does NOT touch g_edge_wall, so the next real transition still fires.
+  - platform: template
+    name: "Test Edge On-Battery"     # e1001-bench/button/test_edge_on_battery/command PRESS -> going-offline event
+    on_press:
+      - lambda: 'id(g_pub_wall) = false;'
+      - script.execute: publish_edge_event
+  - platform: template
+    name: "Test Edge On-Wall"
+    on_press:
+      - lambda: 'id(g_pub_wall) = true;'
+      - script.execute: publish_edge_event

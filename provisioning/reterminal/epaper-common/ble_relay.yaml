@@ -1,0 +1,14 @@
+# Shared reTerminal E-series ePaper package (edge-node Stage 2: SwitchBot BLE relay (wall-power-gated by power.yaml)). Included via `packages:` by
+# e1001/e1001.yaml and e1004/e1004.yaml. Split VERBATIM from e1001.yaml (2026-12-19).
+# Requires substitutions: edge_node.
+
+# --- Edge-node Stage 2: BLE coverage (SwitchBot meter relay), wall-power-gated (components/switchbot_ble) ---
+esp32_ble_tracker:
+  scan_parameters:
+    active: false                    # passive: SwitchBot meters advertise; lighter + coexists with WiFi
+    interval: 320ms
+    window: 30ms                     # ~9% duty so BLE doesn't starve the shared 2.4GHz radio (edge gotcha)
+
+switchbot_ble:
+  id: sb_relay
+  node: ${edge_node}                 # decodes SwitchBot adverts -> home/edge/${edge_node}/<mac>/adv

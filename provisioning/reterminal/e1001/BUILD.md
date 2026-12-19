@@ -21,7 +21,7 @@ docker run --rm --network host -v "$PWD":/config ghcr.io/esphome/esphome:latest 
 - Image: `ghcr.io/esphome/esphome:latest` (present on the bench; `docker` works without sudo).
 - Diag/telemetry bus: MQTT topic `e1001-bench/#` (rename to `e1001-<area>/#` at deploy — Step 6).
 - Profile/offset re-push is a **data** change (`battery_profile_v1.json`) delivered over MQTT — **no reflash**.
-- Everything (config, `components/`, fonts, secrets, cache) lives here on the bench; nothing is sourced
+- Shared packages, `components/` (sy6974b, switchbot_ble) and fonts now live in `../epaper-common/` (split 2026-12-19; see its README). Config, secrets and cache stay here; nothing is sourced
   from the `//192.168.0.245` share (that's just a checkout copy of the same git-tracked source).
 
 ## Also buildable from `.210` (dev box) — 2026-07-10

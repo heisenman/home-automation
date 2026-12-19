@@ -59,6 +59,11 @@ something cross-cutting a future agent would otherwise rebuild.
   *This is the one this session nearly reinvented — the whole reflash-free profile pull already existed here.*
 - **Flash a USB-attached board from the PWA** → `server/maintenance/edge_flash.py` (edge nodes: generic IDF image + NVS identity) and `server/maintenance/levoit_flash.py` (Levoit: generic ESPHome image + gated OEM backup); one panel, one admin-job op `flash`.
 - **Update ha-2's Debian packages (it's offline)** → `tools/ha2_apt_relay.py` on `.210` builds + ships a signed-index file: repo bundle; `sudo ~/apt-bundle-<stamp>/apply.sh` on the box installs it and asks to reboot (`provisioning/airgap/sneakernet/README.md`).
+- **Build an ESPHome reTerminal E-series ePaper panel (E1001, E1004, the next one)** → compose the shared
+  packages in `provisioning/reterminal/epaper-common/` (`base`, `rtc_pcf85063`/`rtc_pcf8563`, `power`,
+  `ble_relay`, `sleep`, `buzzer`, `rooms`, `sht40`; plus `components/` `sy6974b` + `switchbot_ble` and the fonts).
+  The device file keeps only substitutions for its hardware deltas (`status_led_pin`, `charger_i2c`, …), its
+  display + render lambda, and its button UI. See `epaper-common/README.md`; don't fork `e1001.yaml`.
 - **Deploy a battery curve as data (no reflash)** → `cmd/profile` (`ha_battery_profile_rt`) + `tools/d1001_profile_push.py` (ADR-0024 §5).
 - **Edge event / advert contracts** → `home/edge/<node>/{event,adv}`; the coordinator's `edge_mapper` maps
   MAC → canonical `home/<area>/<id>/state`. See [edge/AGENTS.md](../edge/AGENTS.md).

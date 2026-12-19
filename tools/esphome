@@ -62,7 +62,21 @@ fi
 TTY_ARGS=()
 [[ -t 0 && -t 1 ]] && TTY_ARGS=(-it)
 
+# Mount scope. Configs under provisioning/ may pull shared ESPHome `packages:` from a sibling dir
+# (e.g. reterminal/epaper-common/, shared by the E1001 + E1004 panels), so mount the whole
+# provisioning/ tree and start in the config's own dir — `../epaper-common/x.yaml` then resolves
+# inside the container. Only provisioning/ is exposed (never instance/ or the rest of the repo).
+# Outside provisioning/, keep the original behaviour: mount $PWD only.
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+PROV="$REPO_ROOT/provisioning"
+MOUNT_ARGS=(-v "$PWD":/config)
+case "$PWD/" in
+  # $PWD is ALSO mounted at /config: the image keeps its platformio toolchain cache under
+  # /config/.esphome/platformio, so without it every run would re-download the toolchain.
+  "$PROV"/*) MOUNT_ARGS=(-v "$PWD":/config -v "$PROV":/prov -w "/prov/${PWD#"$PROV"/}") ;;
+esac
+
 exec $DOCKER run --rm "${TTY_ARGS[@]}" --network host \
-  -v "$PWD":/config \
+  "${MOUNT_ARGS[@]}" \
   "${DEV_ARGS[@]}" \
   "$IMAGE" "$@"

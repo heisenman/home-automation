@@ -1,0 +1,169 @@
+# Shared reTerminal E-series ePaper package (status data: fetch /panel/rooms + /house + /alerts from the BFF (ADR-0019 tier b)). Included via `packages:` by
+# e1001/e1001.yaml and e1004/e1004.yaml. Split VERBATIM from e1001.yaml (2026-12-19).
+# Requires substitutions: bff_base_url. Requires ids: epaper, uptime_s (base.yaml), buzzer_chime (buzzer.yaml).
+# The device file owns the RENDER (display lambda); this package owns the DATA (g_room_* / g_alerts / g_scene).
+
+interval:
+  - interval: 10min                  # auto-refresh the server spec every 10 min WHEN PLUGGED IN; skip on battery
+    then:                            # (an ePaper full-refresh costs power — only worth it on wall/USB, Hugh 2026-07-18)
+      - if:
+          condition:
+            lambda: 'return id(charger)->power_good();'   # true = valid wall/USB input present (SY6974B PG_STAT)
+          then:
+            - button.press: fetch_spec                    # pull fresh tiles + redraw
+          else:
+            - lambda: 'ESP_LOGD("refresh", "on battery -> skip 10min auto-refresh");'
+
+globals:
+  # one-row-per-room dashboard (landscape): parallel per-room string vectors, display-ready from /panel/rooms
+  - id: g_room_name
+    type: std::vector<std::string>
+    restore_value: false
+  - id: g_room_temp                  # "72.5°F" (converted on parse)
+    type: std::vector<std::string>
+    restore_value: false
+  - id: g_room_hum                   # "40%"
+    type: std::vector<std::string>
+    restore_value: false
+  - id: g_room_dew                   # "48°F"
+    type: std::vector<std::string>
+    restore_value: false
+  - id: g_room_air                   # air-quality band label ("Good"/…) or ""
+    type: std::vector<std::string>
+    restore_value: false
+  - id: g_room_note                  # free-form notable tail ("Radon 38Bq  Pressure 1010hPa")
+    type: std::vector<std::string>
+    restore_value: false
+  - id: g_page                       # current page (buttons paginate; e-ink = discrete pages, not scroll)
+    type: int
+    restore_value: false
+    initial_value: '0'
+  - id: g_pages                      # total pages, server-authored (ADR-0029 /panel/tiles `pages`); the
+    type: int                        # panel fetches ONE page at a time so its buffer never sees the fleet
+    restore_value: false
+    initial_value: '1'
+  - id: g_booted_fetch               # one-shot: auto-fetch page 0 once after the first wifi connect so the
+    type: bool                       # panel self-populates (no manual Green press needed) even in dev mode
+    restore_value: false
+    initial_value: 'false'
+  - id: g_alerts                     # active alerts (formatted strings) from /api/v1/alerts
+    type: std::vector<std::string>
+    restore_value: false
+  - id: g_alert_crit                 # any critical alert present -> inverted banner
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+  - id: g_scene                      # active house scene (Home/Away/Sleep) from /api/v1/house, for the header
+    type: std::string
+    restore_value: false
+  - id: g_fetch_uptime               # uptime_s (s) at last successful fetch -> footer "updated Xs ago"
+    type: float
+    restore_value: false
+    initial_value: '0'
+  - id: g_alert_crit_prev            # previous critical-alert state -> chime only on the rising edge (not each fetch)
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+
+button:
+  - platform: template
+    name: "Refresh Display"          # redraw the ePaper on demand (e1001-bench/button/refresh_display/command)
+    on_press:
+      - component.update: epaper
+  - platform: template
+    name: "Fetch Spec"               # P4c: pull the BFF spec, parse into tiles, redraw (also bound to the Green button)
+    id: fetch_spec
+    on_press:
+      - http_request.get:
+          url: "${bff_base_url}/api/v1/panel/rooms"   # one-row-per-room dashboard (no pagination at house scale)
+          capture_response: true
+          max_response_buffer_size: 16kB   # bounded: one small record per room, not the fleet firehose
+          on_response:
+            - lambda: |-
+                ESP_LOGI("spec", "GET -> HTTP %d, %d bytes, %d ms",
+                         response->status_code, body.length(), response->duration_ms);
+                if (response->status_code != 200) return;
+                id(g_room_name).clear(); id(g_room_temp).clear(); id(g_room_hum).clear();
+                id(g_room_dew).clear();  id(g_room_air).clear();  id(g_room_note).clear();
+                id(g_pages) = 1;                                 // single page (buttons' page-nav is inert here)
+                bool ok = json::parse_json(body, [](JsonObject root) -> bool {
+                  char b[28];
+                  for (JsonObject r : root["rooms"].as<JsonArray>()) {
+                    id(g_room_name).push_back(r["room"] | "?");
+                    if (!r["temperature_c"].isNull()) {          // °C -> °F on the panel (font has °)
+                      snprintf(b, sizeof(b), "%.1f\xC2\xB0" "F", r["temperature_c"].as<float>() * 9.0f / 5.0f + 32.0f);
+                      id(g_room_temp).push_back(b);
+                    } else id(g_room_temp).push_back("");
+                    if (!r["humidity_pct"].isNull()) { snprintf(b, sizeof(b), "%d%%", (int) r["humidity_pct"].as<int>()); id(g_room_hum).push_back(b); }
+                    else id(g_room_hum).push_back("");
+                    if (!r["dewpoint_c"].isNull()) {
+                      snprintf(b, sizeof(b), "%.0f\xC2\xB0" "F", r["dewpoint_c"].as<float>() * 9.0f / 5.0f + 32.0f);
+                      id(g_room_dew).push_back(b);
+                    } else id(g_room_dew).push_back("");
+                    id(g_room_air).push_back(r["air_band_label"] | "");
+                    std::string note;                            // "Label value unit  Label value unit" (units ASCII-folded server-side)
+                    for (JsonObject nn : r["notable"].as<JsonArray>()) {
+                      if (!note.empty()) note += "  ";
+                      note += (const char *) (nn["label"] | "");
+                      double v = nn["value"].as<double>();
+                      char vb[20];
+                      if (v == (long) v) snprintf(vb, sizeof(vb), " %ld", (long) v);
+                      else               snprintf(vb, sizeof(vb), " %.1f", v);
+                      note += vb;
+                      note += (const char *) (nn["unit"] | "");
+                    }
+                    id(g_room_note).push_back(note);
+                  }
+                  return true;
+                });
+                ESP_LOGI("spec", "parsed %d rooms (ok=%d)", id(g_room_name).size(), ok);
+                id(g_fetch_uptime) = id(uptime_s).state;   // stamp: footer shows "updated Xs ago"
+      - http_request.get:                          # sibling: active house scene for the header (Home/Away/Sleep)
+          url: ${bff_base_url}/api/v1/house
+          capture_response: true
+          max_response_buffer_size: 2kB
+          on_response:
+            - lambda: |-
+                if (response->status_code != 200) return;
+                json::parse_json(body, [](JsonObject root) -> bool {
+                  const char *sc = root["scene"] | "";
+                  id(g_scene) = sc;
+                  return true;
+                });
+                ESP_LOGI("spec", "scene=%s", id(g_scene).c_str());
+      - http_request.get:                          # sibling (not nested): pull active alerts for the banner
+          url: ${bff_base_url}/api/v1/alerts
+          capture_response: true
+          max_response_buffer_size: 8kB
+          on_response:
+            - lambda: |-
+                id(g_alerts).clear();
+                id(g_alert_crit) = false;
+                json::parse_json(body, [](JsonObject root) -> bool {
+                  for (JsonObject a : root["alerts"].as<JsonArray>()) {
+                    if (id(g_alerts).size() >= 6) break;
+                    const char *sev = a["severity"] | "";
+                    const char *name = a["name"].isNull() ? (a["device_id"] | "?") : (a["name"] | "?");
+                    const char *detail = a["detail"] | "";
+                    if (std::string(sev) == "critical") id(g_alert_crit) = true;
+                    std::string line = name;
+                    if (detail[0]) { line += " - "; line += detail; }
+                    id(g_alerts).push_back(line);
+                  }
+                  return true;
+                });
+                ESP_LOGI("spec", "parsed %d alerts (crit=%d)", id(g_alerts).size(), id(g_alert_crit));
+            - if:                                     # chime once on the rising edge of a critical alert
+                condition: { lambda: 'return id(g_alert_crit) && !id(g_alert_crit_prev);' }
+                then:
+                  - script.execute: buzzer_chime
+            - lambda: 'id(g_alert_crit_prev) = id(g_alert_crit);'
+            - component.update: epaper
+  - platform: template
+    name: "Test Alert"               # dev affordance: inject a fake critical alert to preview the banner
+    on_press:
+      - lambda: |-
+          id(g_alerts).clear();
+          id(g_alerts).push_back("TEST - low battery 8%");
+          id(g_alert_crit) = true;
+      - component.update: epaper

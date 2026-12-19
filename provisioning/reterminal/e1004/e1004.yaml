@@ -1,0 +1,142 @@
+# Seeed reTerminal E1004 — BRING-UP (status-mode track; photo frame is a later, SD-local track).
+# Board: ESP32-S3R8 (8MB octal PSRAM), 32MB flash. Panel: 13.3" E Ink Spectra 6 (T133A01), 1200x1600 PORTRAIT
+# native, 6 colours (black/white/red/green/blue/yellow). Needs ESPHome >= 2026.7.0 for the epaper_spi T133A01
+# driver -> build with the PINNED image (the E1001 stays on its proven image):
+#   HA_ESPHOME_IMAGE=ghcr.io/esphome/esphome:2026.12.1 ../../../tools/esphome compile e1004.yaml
+# OEM factory image (SenseCraft v1.2.2) backed up off-git: instance/oem-backups/e1004/ (sha256 alongside).
+#
+# Composed from the shared E-series packages (../epaper-common/, split from the E1001 2026-12-19). This file
+# keeps only E1004-specific hardware deltas + the display/render + the button UI.
+#
+# Pins — schematic-confirmed (docs/hardware/reTerminal_E1004_V1_0_SCH_260105.pdf), NOT the wiki where they differ:
+#   Display  SPI clk7/mosi9, CS10 + CS1 2 (dual-CS: one per half-panel), DC11, RST38, BUSY13 (active-low), EN12
+#            -> all are the driver model's defaults (esphome epaper_spi/models/t133a01.py), verified equal to the sheet.
+#   I2C0     SDA19/SCL20: SHT40 @0x44, PCF8563 RTC @0x51, AND the SY6974B charger (via R135/R136 0R — sheet 4).
+#            !! differs from the E1001, whose charger is on I2C1 -> charger_i2c substitution below.
+#   I2C1     SDA39/SCL40: expansion header J3 only (4.7K pull-ups).
+#   Keys     GPIO3/4/5 = KEY0/1/2. Each is an SN74LVC1G08 AND of a back PHYSICAL key (10K pull-up) and a front
+#            CAPACITIVE key (bezel board on J4, 100K pull-up) -> 3 inputs, either surface, active-low (sheet 6).
+#   LED      GPIO48 -> BC817 NPN low-side -> green LED: ACTIVE-HIGH (wiki says active-low; schematic wins).
+#   Battery  ADC GPIO1 (x2 divider), enable GPIO21.  Buzzer GPIO45.  SD: CS14/MISO8/DET15/EN16 (unused yet).
+#   GPIO17/18 = panel SPI_D2/D3 — never drive them (the E1001's bench ext_load on GPIO17 is NOT shared, by design).
+
+substitutions:
+  device_name: e1004-bench           # bench bring-up on .210 USB; rename to e1004-<area> at deploy
+  friendly_name: "reTerminal E1004 (bench)"
+  wifi_ap_ssid: "e1004-bench-fallback"
+  bff_base_url: "http://192.168.1.210:8123"   # ha-2 BFF on the air-gap (same as the E1001)
+  edge_node: "e1004-bench"
+  ntp_server: "192.168.1.210"
+  timezone: "America/Los_Angeles"
+  sleep_default: "false"            # USB wall power (Hugh 2026-12-19): never sleep by default
+  sleep_dur_default_s: "900"
+  grace_default_s: "25"
+  # Battery profile: E1004 cell (5000mAh) is UNCHARACTERIZED. Provisional baked default = the E1001 v1 curve
+  # (same SY6974B + 1S Li-ion chemistry); re-fit with tools/e1001_profile.py and push as DATA over MQTT.
+  batt_soc_lut: "3478, 3530, 3572, 3626, 3674, 3724, 3756, 3778, 3798, 3812, 3836, 3858, 3892, 3922, 3956, 3970, 3988, 3992, 4010, 4046, 4100"
+  prof_off_display_off: "0"
+  prof_off_usb: "0"
+  prof_off_charging: "0"
+  prof_run_floor: "3450"
+  prof_warn: "3520"
+  prof_warn_clear: "3580"
+  prof_boot_gate: "3600"
+  prof_boot_release: "3700"
+  prof_date: "2026-07-05"
+  pp_debounce: "3"
+  pp_recheck_s: "3600"
+  # Hardware deltas read by the shared packages
+  panel_model: "e1004"
+  status_led_pin: "GPIO48"
+  status_led_inverted: "false"
+  charger_i2c: "bus_i2c0"
+
+packages:                            # shared E-series modules (provisioning/reterminal/epaper-common/)
+  base: !include ../epaper-common/base.yaml
+  rtc: !include ../epaper-common/rtc_pcf8563.yaml
+  power: !include ../epaper-common/power.yaml
+  ble_relay: !include ../epaper-common/ble_relay.yaml
+  sleep: !include ../epaper-common/sleep.yaml
+  buzzer: !include ../epaper-common/buzzer.yaml
+  rooms: !include ../epaper-common/rooms.yaml
+  sht40: !include ../epaper-common/sht40.yaml
+
+psram:                               # OPI PSRAM is REQUIRED: the 1200x1600 4bpp framebuffer is ~960KB
+  mode: octal
+  speed: 80MHz
+
+spi:
+  clk_pin: GPIO7
+  mosi_pin: GPIO9
+
+font:
+  - file: "../epaper-common/fonts/DejaVuSans-Bold.ttf"
+    id: font_title
+    size: 56
+  - file: "../epaper-common/fonts/DejaVuSans-Bold.ttf"
+    id: font_val
+    size: 44
+    glyphs: " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~°"
+  - file: "../epaper-common/fonts/DejaVuSans.ttf"
+    id: font_label
+    size: 32
+
+display:
+  - platform: epaper_spi
+    id: epaper
+    model: Seeed-reTerminal-E1004    # T133A01 dual-CS; pins = model defaults (see header)
+    update_interval: never           # draw on demand (fetch / button / boot)
+    # BRING-UP RENDER (step 3): 6-colour swatches + the live room list, to prove panel + data path and to time a
+    # full refresh. The real status board (step 4) replaces this lambda.
+    lambda: |-
+      int w = it.get_width(), h = it.get_height();
+      const Color C_BLACK(0, 0, 0), C_WHITE(255, 255, 255), C_RED(255, 0, 0),
+                  C_GREEN(0, 255, 0), C_BLUE(0, 0, 255), C_YELLOW(255, 255, 0);
+      it.fill(C_WHITE);
+      if (id(g_pp_charge_me)) {
+        it.print(w / 2, h / 2, id(font_title), C_RED, TextAlign::CENTER, "LOW BATTERY - CHARGE ME");
+        return;
+      }
+      it.print(w / 2, 20, id(font_title), C_BLACK, TextAlign::TOP_CENTER, "reTerminal E1004 bring-up");
+      struct Sw { Color c; const char *n; } sw[6] = {{C_BLACK, "black"}, {C_WHITE, "white"}, {C_RED, "red"},
+                                                     {C_GREEN, "green"}, {C_BLUE, "blue"}, {C_YELLOW, "yellow"}};
+      int sx = 40, sy = 110, sww = (w - 80) / 6, swh = 160;
+      for (int i = 0; i < 6; i++) {
+        it.filled_rectangle(sx + i * sww, sy, sww - 10, swh, sw[i].c);
+        it.rectangle(sx + i * sww, sy, sww - 10, swh, C_BLACK);
+        it.print(sx + i * sww + (sww - 10) / 2, sy + swh + 8, id(font_label), C_BLACK, TextAlign::TOP_CENTER, sw[i].n);
+      }
+      int y = sy + swh + 70;
+      if (!id(g_alerts).empty())
+        { it.print(40, y, id(font_label), id(g_alert_crit) ? C_RED : C_BLUE, id(g_alerts)[0].c_str()); y += 50; }
+      int n = (int) id(g_room_name).size();
+      if (n == 0) it.print(40, y, id(font_label), C_BLACK, "no room data yet (press any key to fetch)");
+      for (int i = 0; i < n && y < h - 120; i++, y += 54) {
+        it.print(40, y, id(font_val), C_BLACK, id(g_room_name)[i].c_str());
+        it.print(w - 360, y, id(font_val), C_BLACK, TextAlign::TOP_RIGHT, id(g_room_temp)[i].c_str());
+        it.print(w - 40, y, id(font_val), C_GREEN, TextAlign::TOP_RIGHT, id(g_room_air)[i].c_str());
+      }
+      char ft[64];
+      snprintf(ft, sizeof(ft), "uptime %.0fs   wifi %.0f dBm   batt %.2f V",
+               id(uptime_s).state, id(wifi_rssi).state, id(batt_v).state);
+      it.print(w / 2, h - 30, id(font_label), C_BLACK, TextAlign::BOTTOM_CENTER, ft);
+
+# Keys. ids btn_green/btn_right/btn_left are the LEGACY E1001 names that sleep.yaml's boot-time OTA-hold check
+# reads; on the E1004 they are just KEY0/KEY1/KEY2. Which physical/touch key maps to which GPIO is CONFLICTING
+# across Seeed's wiki pages -> verify live by pressing each and watching the log. Bring-up UI: any click = fetch.
+binary_sensor:
+  - platform: gpio
+    name: "Key 0"
+    id: btn_green
+    pin: { number: GPIO3, mode: { input: true }, inverted: true, allow_other_uses: true }   # ext 10K pull-up
+    on_click: { min_length: 30ms, max_length: 2000ms, then: [ button.press: fetch_spec ] }
+  - platform: gpio
+    name: "Key 1"
+    id: btn_right
+    pin: { number: GPIO4, mode: { input: true }, inverted: true, allow_other_uses: true }
+    on_click: { min_length: 30ms, max_length: 2000ms, then: [ button.press: fetch_spec ] }
+  - platform: gpio
+    name: "Key 2"
+    id: btn_left
+    pin: { number: GPIO5, mode: { input: true }, inverted: true, allow_other_uses: true }
+    on_click: { min_length: 30ms, max_length: 2000ms, then: [ button.press: fetch_spec ] }
