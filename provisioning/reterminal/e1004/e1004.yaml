@@ -122,21 +122,27 @@ display:
       it.print(w / 2, h - 30, id(font_label), C_BLACK, TextAlign::BOTTOM_CENTER, ft);
 
 # Keys. ids btn_green/btn_right/btn_left are the LEGACY E1001 names that sleep.yaml's boot-time OTA-hold check
-# reads; on the E1004 they are just KEY0/KEY1/KEY2. Which physical/touch key maps to which GPIO is CONFLICTING
-# across Seeed's wiki pages -> verify live by pressing each and watching the log. Bring-up UI: any click = fetch.
+# reads; on the E1004 they are just KEY0/KEY1/KEY2. Mapping VERIFIED LIVE 2026-12-19: one press at a time, Hugh
+# naming each key, recorded over MQTT; every press fired exactly one input (confirms the AND-gate wiring):
+#   GPIO3 KEY0 = front RIGHT  touch  + back button labelled "left"
+#   GPIO4 KEY1 = front MIDDLE touch  + back button labelled "right"
+#   GPIO5 KEY2 = front LEFT   touch  + back button labelled "refresh"
+# The back LABELS disagree with the front. Hugh's rule (2026-12-19): THE FRONT WINS — key functions are defined
+# by FRONT position; the back buttons just duplicate them (their printed labels are not honoured).
+# (Back also has BOOT + RESET, not on these GPIOs.) Bring-up UI: any click = fetch.
 binary_sensor:
   - platform: gpio
-    name: "Key 0"
+    name: "Key 0"                    # FRONT RIGHT (back "left")
     id: btn_green
     pin: { number: GPIO3, mode: { input: true }, inverted: true, allow_other_uses: true }   # ext 10K pull-up
     on_click: { min_length: 30ms, max_length: 2000ms, then: [ button.press: fetch_spec ] }
   - platform: gpio
-    name: "Key 1"
+    name: "Key 1"                    # FRONT MIDDLE (back "right")
     id: btn_right
     pin: { number: GPIO4, mode: { input: true }, inverted: true, allow_other_uses: true }
     on_click: { min_length: 30ms, max_length: 2000ms, then: [ button.press: fetch_spec ] }
   - platform: gpio
-    name: "Key 2"
+    name: "Key 2"                    # FRONT LEFT (back "refresh")
     id: btn_left
     pin: { number: GPIO5, mode: { input: true }, inverted: true, allow_other_uses: true }
     on_click: { min_length: 30ms, max_length: 2000ms, then: [ button.press: fetch_spec ] }
