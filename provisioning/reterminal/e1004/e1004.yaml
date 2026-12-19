@@ -74,8 +74,18 @@ psram:                               # OPI PSRAM is REQUIRED: the 1200x1600 4bpp
   speed: 80MHz
 
 spi:
+  interface: spi2                    # SPI2_HOST — e1004_photos adds the microSD as a 2nd device on this bus
   clk_pin: GPIO7
   mosi_pin: GPIO9
+  miso_pin: GPIO8                    # only the SD card drives MISO (schematic sheet 7)
+
+# ── Photo frame (docs/design/e1004-photo-frame.md) ──────────────────────────────────────────────────────────────
+# microSD on the SHARED SPI bus (CS14, power EN GPIO16 active-high, detect GPIO15). Pre-converted 4-bit BMPs arrive
+# over HTTP (POST /photos/upload?name=..., Bearer token); the card is touched only while the display is idle.
+e1004_photos:
+  id: photos
+  token: !secret photo_token
+  busy: 'return e1004::refresh_in_flight(id(g_last_draw_ms));'
 
 # ── Redraw policy (Hugh 2026-12-19) ────────────────────────────────────────────────────────────────────────────
 # Check the server every 10s (fetch_interval), but a full Spectra 6 refresh takes ~31s and flashes, so REDRAW only
@@ -84,7 +94,7 @@ spi:
 # The display lambda records what it drew (g_sig_drawn / g_alert_sig_drawn / g_last_draw_ms), so a request the
 # driver drops while busy is simply retried on the next 10s tick (the flags stay set until a frame really renders).
 globals:
-  - id: g_view                       # 0 = house map (page 1), 1 = room table (page 2)
+  - id: g_view                       # 0 = house map (page 1), 1 = room table (page 2), 2 = photo (page 3)
     type: int
     restore_value: false
     initial_value: '0'
@@ -112,6 +122,10 @@ globals:
     type: uint32_t
     restore_value: false
     initial_value: '0'
+  - id: g_photo_rot_s                # photo page: show the next photo after this long; runtime (Photo Interval), persisted
+    type: int
+    restore_value: true
+    initial_value: '3600'
   - id: g_redraw_gap_s               # minimum gap between data-driven redraws; runtime (Redraw Gap number), persisted
     type: int
     restore_value: true
@@ -133,6 +147,9 @@ script:
               float h = id(g_side_hum)[i];
               s += sn[i] + ":" + e1004::fmt_f(id(g_side_temp_c)[i]) + ":" + (std::isnan(h) ? "" : std::to_string((int) lroundf(h))) + ";";
             }
+          } else if (id(g_view) == 2) {
+            s += id(photos).mounted() ? "sd|" : "nosd|";
+            s += id(photos).current();
           } else {
             auto &rn = id(g_room_name);
             for (size_t i = 0; i < rn.size(); i++)
@@ -141,7 +158,8 @@ script:
           }
           id(g_sig_now) = s;
           std::string a = id(g_alert_crit) ? "C|" : "|";
-          for (auto &l : id(g_alerts)) a += l + ";";
+          if (id(g_view) == 2) a = "photo";             // the photo page shows no alerts -> they never redraw it
+          else for (auto &l : id(g_alerts)) a += l + ";";
           id(g_alert_sig_now) = a;
   - id: maybe_redraw                 # the policy: decide whether this tick draws
     then:
@@ -174,6 +192,14 @@ script:
       - script.execute: maybe_redraw
 
 interval:
+  - interval: 60s                    # photo page: advance to the next photo every Photo Interval
+    then:
+      - lambda: |-
+          if (id(g_view) != 2 || id(photos).count() < 2) return;
+          if (millis() - id(g_last_draw_ms) < (uint32_t) id(g_photo_rot_s) * 1000) return;
+          id(photos).next(); id(g_force_draw) = true;
+          ESP_LOGI("photo", "rotate -> %s", id(photos).current().c_str());
+      - script.execute: maybe_redraw
   - interval: 10s                    # retry pending draws (forced / alerts) even if a fetch is skipped (on battery)
     then:
       - if:
@@ -182,6 +208,16 @@ interval:
             - script.execute: maybe_redraw
 
 number:
+  - platform: template
+    name: "Photo Interval"           # e1004-bench/number/photo_interval/command (seconds) — photo page rotation
+    id: num_photo_interval
+    unit_of_measurement: s
+    min_value: 60
+    max_value: 86400
+    step: 60
+    lambda: 'return id(g_photo_rot_s);'
+    set_action:
+      - lambda: 'id(g_photo_rot_s) = (int) x;'
   - platform: template
     name: "Redraw Gap"               # e1004-bench/number/redraw_gap/command  (seconds) — min gap between data redraws
     id: num_redraw_gap
@@ -226,6 +262,14 @@ display:
       id(g_drawn_has_data) = !id(g_room_name).empty() || id(g_map_ok);
       id(g_force_draw) = false; id(g_last_draw_ms) = millis();
       it.fill(WHITE);
+      if (id(g_view) == 2 && !id(g_pp_charge_me)) {   // ── PAGE 3: photo, full screen ──
+        if (id(photos).draw_current(it)) return;
+        it.print(W / 2, H / 2 - 40, id(font_title), BLACK, TextAlign::CENTER, "Photos  3/3");
+        it.print(W / 2, H / 2 + 40, id(font_label), BLACK, TextAlign::CENTER,
+                 !id(photos).mounted() ? "no SD card" : id(photos).count() == 0 ? "no photos on the card yet"
+                                                                                : "photo could not be read");
+        return;
+      }
       if (id(g_pp_charge_me)) {
         it.print(W / 2, H / 2, id(font_title), RED, TextAlign::CENTER, "LOW BATTERY - CHARGE ME");
         return;
@@ -245,7 +289,7 @@ display:
       std::string scene = id(g_scene).empty() ? "House" : id(g_scene);
       it.print(24, y + 14, id(font_title), BLACK, scene.c_str());
       it.print(W - 24, y + 28, id(font_label), BLACK, TextAlign::TOP_RIGHT,
-               id(g_view) == 0 ? "map  1/2" : "rooms  2/2");
+               id(g_view) == 0 ? "map  1/3" : "rooms  2/3");
       y += 84;
       it.horizontal_line(0, y, W, BLACK); it.horizontal_line(0, y + 1, W, BLACK);
       const int FOOT = 56, top = y + 16, bot = H - FOOT - 8;
@@ -358,7 +402,7 @@ display:
 # names sleep.yaml's boot-time OTA-hold check reads — on the E1004 read them as KEY0/KEY1/KEY2:
 #   GPIO3 KEY0 (id btn_green) = "right arrow" key -> NEXT page
 #   GPIO4 KEY1 (id btn_right) = "left arrow" key  -> PREVIOUS page
-#   GPIO5 KEY2 (id btn_left)  = "refresh" key     -> REFRESH: fetch now + force a redraw
+#   GPIO5 KEY2 (id btn_left)  = "refresh" key     -> REFRESH: fetch now + force a redraw (photo page: NEXT PHOTO)
 # A press while the screen is refreshing (~31 s) is IGNORED, not queued (Hugh 2026-12-19) -- see key_accept.
 # (Back also has BOOT + RESET, not on these GPIOs.)
 binary_sensor:
@@ -377,7 +421,7 @@ binary_sensor:
         - if:                        # ignored while the screen is refreshing (e1004_keys.h key_accept)
             condition: { lambda: 'return e1004::key_accept(0, id(g_last_draw_ms));' }
             then:
-              - lambda: 'id(g_view) = (id(g_view) + 1) % 2; id(g_force_draw) = true; e1004::key_action(0, "next page", id(g_view));'
+              - lambda: 'id(g_view) = (id(g_view) + 1) % 3; id(g_force_draw) = true; e1004::key_action(0, "next page", id(g_view));'
               - script.execute: maybe_redraw
   - platform: gpio
     name: "Key 1"                    # "left arrow" -> previous page
@@ -394,7 +438,7 @@ binary_sensor:
         - if:                        # ignored while the screen is refreshing (e1004_keys.h key_accept)
             condition: { lambda: 'return e1004::key_accept(1, id(g_last_draw_ms));' }
             then:
-              - lambda: 'id(g_view) = (id(g_view) + 1) % 2; id(g_force_draw) = true; e1004::key_action(1, "prev page", id(g_view));'   # 2 pages: prev == next
+              - lambda: 'id(g_view) = (id(g_view) + 2) % 3; id(g_force_draw) = true; e1004::key_action(1, "prev page", id(g_view));'
               - script.execute: maybe_redraw
   - platform: gpio
     name: "Key 2"                    # "refresh" -> fetch + redraw
@@ -411,5 +455,8 @@ binary_sensor:
         - if:                        # ignored while the screen is refreshing (e1004_keys.h key_accept)
             condition: { lambda: 'return e1004::key_accept(2, id(g_last_draw_ms));' }
             then:
-              - lambda: 'id(g_force_draw) = true; e1004::key_action(2, "refresh", id(g_view));'
+              - lambda: |-
+                  id(g_force_draw) = true;
+                  if (id(g_view) == 2) { id(photos).next(); e1004::key_action(2, "next photo", id(g_view)); }
+                  else e1004::key_action(2, "refresh", id(g_view));
               - button.press: fetch_spec   # fetch -> data_ready -> maybe_redraw (forced)

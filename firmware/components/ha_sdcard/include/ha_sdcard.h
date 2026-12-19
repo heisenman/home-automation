@@ -15,6 +15,17 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef enum {
+    HA_SDCARD_BUS_SDMMC = 0,        // dedicated SDMMC host (D1001 / P4) — the zero default, so existing
+                                    // designated-initializer configs are unchanged
+    HA_SDCARD_BUS_SPI   = 1,        // SD-over-SPI on an SPI bus the caller (or another driver) ALREADY
+                                    // initialised, e.g. shared with a display (reTerminal E1004)
+} ha_sdcard_bus_t;
+
 typedef struct {
     const char *mount_point;        // default "/sdcard"
     int  pwr_en_gpio;               // card VDD switch GPIO, -1 if none (D1001: 46)
@@ -23,7 +34,16 @@ typedef struct {
     int  width;                     // bus width 1/4 (D1001: 4)
     int  max_freq_khz;              // e.g. SDMMC_FREQ_HIGHSPEED (40000)
     bool format_if_mount_failed;    // format a blank/foreign card to FAT
+    // ── HA_SDCARD_BUS_SPI only (ignored for SDMMC) ──
+    ha_sdcard_bus_t bus;            // default SDMMC
+    int  spi_host;                  // spi_host_device_t of the already-initialised bus (E1004: SPI2_HOST = 1)
+    int  spi_cs_gpio;               // card chip-select (E1004: 14)
 } ha_sdcard_cfg_t;
+
+// SPI mode, SHARED BUS: the caller must guarantee no other device on the bus is mid-transfer with its own
+// (manually driven) chip-select asserted while the card is accessed — e.g. the E1004 touches the card only from
+// the main loop while the display is idle. Do not use ha_sdcard_watch() on a shared bus (its task mounts from
+// another thread).
 
 // Mount the card. Pass NULL for the reTerminal D1001 defaults (/sdcard, pwr GPIO46, LDO ch4,
 // slot 0, 4-bit, high-speed, format-if-needed). Idempotent: a second call is a no-op if
@@ -49,3 +69,7 @@ void ha_sdcard_unmount(void);
 // its own task; idempotent per boot. The current state is announced once at startup.
 void ha_sdcard_watch(const ha_sdcard_cfg_t *cfg, int detect_gpio, bool active_low,
                      void (*on_change)(bool present));
+
+#ifdef __cplusplus
+}
+#endif

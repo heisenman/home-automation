@@ -8,7 +8,11 @@
 #include "driver/sdmmc_host.h"
 #include "sdmmc_cmd.h"
 #include "esp_vfs_fat.h"
+#include "driver/sdspi_host.h"
+#include "soc/soc_caps.h"
+#if SOC_GP_LDO_SUPPORTED
 #include "sd_pwr_ctrl_by_on_chip_ldo.h"
+#endif
 
 static const char *TAG = "ha_sdcard";
 
@@ -59,6 +63,28 @@ esp_err_t ha_sdcard_mount(const ha_sdcard_cfg_t *cfg)
         gpio_set_level(c.pwr_en_gpio, 1); vTaskDelay(pdMS_TO_TICKS(40));
     }
 
+    esp_vfs_fat_sdmmc_mount_config_t mcfg = { .format_if_mount_failed = c.format_if_mount_failed,
+                                              .max_files = 8, .allocation_unit_size = 64 * 1024 };
+
+    if (c.bus == HA_SDCARD_BUS_SPI) {
+        // SD over a SPI bus someone else initialised (shared with a display). sdspi adds the card as one more
+        // device on that host; the bus lock serialises it against the other devices' spi_master transactions.
+        sdmmc_host_t host = SDSPI_HOST_DEFAULT();
+        host.slot = c.spi_host;
+        if (c.max_freq_khz > 0) host.max_freq_khz = c.max_freq_khz;
+        sdspi_device_config_t dev = SDSPI_DEVICE_CONFIG_DEFAULT();
+        dev.host_id = (spi_host_device_t)c.spi_host;
+        dev.gpio_cs = (gpio_num_t)c.spi_cs_gpio;
+        esp_err_t r = esp_vfs_fat_sdspi_mount(mp, &host, &dev, &mcfg, &s_card);
+        if (r != ESP_OK) { ESP_LOGE(TAG, "spi mount %s failed: %s", mp, esp_err_to_name(r)); return r; }
+        s_mount = mp;
+        s_mounted = true;
+        ESP_LOGW(TAG, "mounted at %s over SPI host %d, CS%d (%llu MB)", mp, c.spi_host, c.spi_cs_gpio,
+                 ha_sdcard_size_mb());
+        return ESP_OK;
+    }
+
+#if SOC_GP_LDO_SUPPORTED
     static sd_pwr_ctrl_handle_t pwr;
     if (!pwr && c.ldo_chan_id >= 0) {
         sd_pwr_ctrl_ldo_config_t ldo = { .ldo_chan_id = c.ldo_chan_id };
@@ -66,18 +92,19 @@ esp_err_t ha_sdcard_mount(const ha_sdcard_cfg_t *cfg)
         if (lr != ESP_OK) ESP_LOGE(TAG, "sd ldo init: %s", esp_err_to_name(lr));
         vTaskDelay(pdMS_TO_TICKS(100));
     }
+#endif
 
     sdmmc_host_t host = SDMMC_HOST_DEFAULT();
     host.slot = c.slot;
     host.max_freq_khz = c.max_freq_khz;
+#if SOC_GP_LDO_SUPPORTED
     host.pwr_ctrl_handle = pwr;
+#endif
     host.deinit   = sd_host_deinit_noop;        // never tear down the shared host on a card miss
     host.deinit_p = sd_host_deinit_slot_noop;   // (SDMMC_HOST_FLAG_DEINIT_ARG picks this one)
 
     sdmmc_slot_config_t slot = { .cd = SDMMC_SLOT_NO_CD, .wp = SDMMC_SLOT_NO_WP,
                                  .width = (uint8_t)c.width, .flags = 0 };
-    esp_vfs_fat_sdmmc_mount_config_t mcfg = { .format_if_mount_failed = c.format_if_mount_failed,
-                                              .max_files = 8, .allocation_unit_size = 64 * 1024 };
 
     esp_err_t r = esp_vfs_fat_sdmmc_mount(mp, &host, &slot, &mcfg, &s_card);
     if (r != ESP_OK) { ESP_LOGE(TAG, "mount %s failed: %s", mp, esp_err_to_name(r)); return r; }

@@ -66,6 +66,8 @@ TTY_ARGS=()
 # (e.g. reterminal/epaper-common/, shared by the E1001 + E1004 panels), so mount the whole
 # provisioning/ tree and start in the config's own dir — `../epaper-common/x.yaml` then resolves
 # inside the container. Only provisioning/ is exposed (never instance/ or the rest of the repo).
+# firmware/components/ is mounted READ-ONLY at /firmware too, so ESPHome external components can reuse the repo's
+# IDF components by relative path (e.g. e1004_photos -> firmware/components/ha_sdcard).
 # Outside provisioning/, keep the original behaviour: mount $PWD only.
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PROV="$REPO_ROOT/provisioning"
@@ -73,7 +75,8 @@ MOUNT_ARGS=(-v "$PWD":/config)
 case "$PWD/" in
   # $PWD is ALSO mounted at /config: the image keeps its platformio toolchain cache under
   # /config/.esphome/platformio, so without it every run would re-download the toolchain.
-  "$PROV"/*) MOUNT_ARGS=(-v "$PWD":/config -v "$PROV":/prov -w "/prov/${PWD#"$PROV"/}") ;;
+  "$PROV"/*) MOUNT_ARGS=(-v "$PWD":/config -v "$PROV":/prov -v "$REPO_ROOT/firmware/components":/firmware/components:ro
+                         -w "/prov/${PWD#"$PROV"/}") ;;
 esac
 
 exec $DOCKER run --rm "${TTY_ARGS[@]}" --network host \
