@@ -67,7 +67,7 @@ packages:                            # shared E-series modules (provisioning/ret
 esphome:
   includes:
     - e1004_render.h                 # scanline polygon fill + map fit + text-fit helpers (pure drawing math)
-    - e1004_keys.h                   # key instrumentation: log every edge + click, footer "last key" (diagnostic)
+    - e1004_keys.h                   # key log (every edge + click, footer "last key") + ignore-while-refreshing gate
 
 psram:                               # OPI PSRAM is REQUIRED: the 1200x1600 4bpp framebuffer is ~960KB
   mode: octal
@@ -149,7 +149,7 @@ script:
       - script.wait: compute_sig
       - lambda: |-
           uint32_t now = millis();
-          bool busy = id(g_last_draw_ms) != 0 && now - id(g_last_draw_ms) < 35000;   // a ~31s refresh in flight
+          bool busy = e1004::refresh_in_flight(id(g_last_draw_ms));   // a ~31s refresh in flight
           bool has_data = !id(g_room_name).empty() || id(g_map_ok);
           bool changed = id(g_sig_now) != id(g_sig_drawn);
           bool gap_ok = now - id(g_last_draw_ms) >= (uint32_t) id(g_redraw_gap_s) * 1000;
@@ -359,6 +359,7 @@ display:
 #   GPIO3 KEY0 (id btn_green) = "right arrow" key -> NEXT page
 #   GPIO4 KEY1 (id btn_right) = "left arrow" key  -> PREVIOUS page
 #   GPIO5 KEY2 (id btn_left)  = "refresh" key     -> REFRESH: fetch now + force a redraw
+# A press while the screen is refreshing (~31 s) is IGNORED, not queued (Hugh 2026-12-19) -- see key_accept.
 # (Back also has BOOT + RESET, not on these GPIOs.)
 binary_sensor:
   - platform: gpio
@@ -373,8 +374,11 @@ binary_sensor:
       min_length: 30ms
       max_length: 2000ms
       then:
-        - lambda: 'id(g_view) = (id(g_view) + 1) % 2; id(g_force_draw) = true; e1004::key_action(0, "next page", id(g_view));'
-        - script.execute: maybe_redraw
+        - if:                        # ignored while the screen is refreshing (e1004_keys.h key_accept)
+            condition: { lambda: 'return e1004::key_accept(0, id(g_last_draw_ms));' }
+            then:
+              - lambda: 'id(g_view) = (id(g_view) + 1) % 2; id(g_force_draw) = true; e1004::key_action(0, "next page", id(g_view));'
+              - script.execute: maybe_redraw
   - platform: gpio
     name: "Key 1"                    # "left arrow" -> previous page
     id: btn_right
@@ -387,8 +391,11 @@ binary_sensor:
       min_length: 30ms
       max_length: 2000ms
       then:
-        - lambda: 'id(g_view) = (id(g_view) + 1) % 2; id(g_force_draw) = true; e1004::key_action(1, "prev page", id(g_view));'   # 2 pages: prev == next
-        - script.execute: maybe_redraw
+        - if:                        # ignored while the screen is refreshing (e1004_keys.h key_accept)
+            condition: { lambda: 'return e1004::key_accept(1, id(g_last_draw_ms));' }
+            then:
+              - lambda: 'id(g_view) = (id(g_view) + 1) % 2; id(g_force_draw) = true; e1004::key_action(1, "prev page", id(g_view));'   # 2 pages: prev == next
+              - script.execute: maybe_redraw
   - platform: gpio
     name: "Key 2"                    # "refresh" -> fetch + redraw
     id: btn_left
@@ -401,5 +408,8 @@ binary_sensor:
       min_length: 30ms
       max_length: 2000ms
       then:
-        - lambda: 'id(g_force_draw) = true; e1004::key_action(2, "refresh", id(g_view));'
-        - button.press: fetch_spec   # fetch -> data_ready -> maybe_redraw (forced)
+        - if:                        # ignored while the screen is refreshing (e1004_keys.h key_accept)
+            condition: { lambda: 'return e1004::key_accept(2, id(g_last_draw_ms));' }
+            then:
+              - lambda: 'id(g_force_draw) = true; e1004::key_action(2, "refresh", id(g_view));'
+              - button.press: fetch_spec   # fetch -> data_ready -> maybe_redraw (forced)

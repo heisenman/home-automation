@@ -7,7 +7,7 @@
 > is superseded: the real cluster is **.210 (dev/bridge) ↔ ha-2 (air-gap dictator)**. Verify state live/`git`,
 > not from these notes (they are suspect leads).
 
-## 🟡 2026-12-19 — reTerminal E1004 status panel: built, keys need an instrumented re-test
+## 🟡 2026-12-19 — reTerminal E1004 status panel: built, keys fixed; next = photo-frame loader
 
 Bench unit `e1004-bench` on `.210` USB (air-gap `192.168.1.102`). Full record: [design/e1004-intake.md](design/e1004-intake.md);
 re-check: [runbook Entry 7](runbook-device-verification.md).
@@ -15,12 +15,12 @@ re-check: [runbook Entry 7](runbook-device-verification.md).
   `provisioning/reterminal/epaper-common/` packages (E1001 proven unchanged, `d38e91c`); boot-gate fix (`50d8b11`);
   page 1 house map (AQ fill: Fair yellow / Poor red, name + °F + RH with fit ladder) and page 2 room table (`7170293`).
   Redraw policy: check every 10 s, redraw on visible change at most every 15 min (MQTT `Redraw Gap`).
-- **🔴 RESUME HERE — key behavior is confusing (Hugh, 04:40 PST):** page switches sometimes revert shortly after
-  ("went to the map, then back to the list"), and front-middle (refresh) appeared to toggle. Cause **unknown**.
-  My "driver blocks the loop during refresh" idea is NOT supported by the `epaper_spi` source (10 ms chunks).
-  Leading hypothesis: the front touch keys emit more than one pulse per tap (no debounce on the GPIO binary
-  sensors). Plan: (1) log every key edge + action, (2) show "last key → action" in the footer, (3) re-test one
-  press at a time with recording, (4) only then fix (debounce or otherwise).
+- **✅ Keys resolved (2026-12-19 PM, instrumented one-press re-test with Hugh):** every press was one clean edge pair
+  (no multi-pulse). The morning "reverts" were presses made DURING a ~31 s refresh: queued, then drawn ~30 s later.
+  Fix: presses during a refresh are now ignored (`key_accept`). Keys rebound by printed symbol: GPIO3 right arrow =
+  next, GPIO4 left arrow = prev, GPIO5 refresh = fetch+redraw. Key logging stays on (debug topic, tag `key`).
+- **🔴 RESUME HERE — photo frame:** PWA image loader (browser converts + dithers, BFF relays without keeping a copy,
+  E1004 writes to SD). Design doc next; open questions to Hugh: crop vs fit, card listing/delete in the PWA.
 - **Open, lower priority:** coin cell unknown (don't open the case during dev); SHT40 reads ~29.7 °C (self-heat?);
   battery curve is the E1001's as a placeholder; new-GCC `-Wformat`/`-Wdangling-reference` in the shared JSON
   lambdas; optional E1001 OTA to pick up the boot-gate fix; photo-frame track (PWA loader: browser converts, BFF relays without keeping a copy, SD card is the library; planning)

@@ -1,4 +1,4 @@
-// E1004 key instrumentation (included via esphome: includes:). Diagnostic only — changes no behaviour.
+// E1004 key handling helpers (included via esphome: includes:): instrumentation + the ignore-while-refreshing gate.
 // Every raw edge on GPIO3/4/5 is logged with the time since that key's previous edge, so a touch key that emits
 // more than one pulse per tap shows up as a burst of short press/release pairs. Every on_click action is logged
 // and counted; the footer shows the last one. Read the log on MQTT: mosquitto_sub -h 192.168.1.200 -t e1004-bench/debug
@@ -46,6 +46,23 @@ inline void key_edge(int k, bool down) {
     ESP_LOGI("key", "%s UP    t=%u  held %ums  (edge #%u)", key_name(k), (unsigned) now,
              (unsigned) (now - s.down_ms[k]), (unsigned) s.edges[k]);
   }
+}
+
+// A full Spectra 6 refresh measures ~30.3-30.7 s; treat the glass as busy for 35 s after a frame is started.
+// Shared with the redraw policy (maybe_redraw) so "busy" means the same thing everywhere.
+static const uint32_t REFRESH_BUSY_MS = 35000;
+
+inline bool refresh_in_flight(uint32_t last_draw_ms) {
+  return last_draw_ms != 0 && esphome::millis() - last_draw_ms < REFRESH_BUSY_MS;
+}
+
+// Key policy (Hugh 2026-12-19): a press while the screen is refreshing is IGNORED, not queued -- a queued press
+// showed up ~30 s later as a second redraw that looked like the page "reverting". Returns true to act on the click.
+inline bool key_accept(int k, uint32_t last_draw_ms) {
+  if (!refresh_in_flight(last_draw_ms)) return true;
+  ESP_LOGI("key", "IGNORED %s: refresh in flight (%us in)", key_name(k),
+           (unsigned) ((esphome::millis() - last_draw_ms) / 1000));
+  return false;
 }
 
 // A click was accepted and an action taken.
