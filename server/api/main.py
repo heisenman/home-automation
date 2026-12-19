@@ -345,6 +345,9 @@ def _mount_control(app: FastAPI) -> None:
                                                  control_db=CONTROL_DB,
                                                  broker=broker, port=port))  # add-device: BLE discover + standby-node intake (ADR-0036) + claim/enroll
         app.include_router(make_battery_router(master, NODE_SECRETS_LUT, broker=broker, port=port))  # on-demand SwitchBot battery refresh
+        # E1004 photo frame: admin-gated PASS-THROUGH to the panel (never stores a photo — design/e1004-photo-frame.md)
+        from server.api.e1004_photos import make_e1004_photos_router
+        app.include_router(make_e1004_photos_router(api_authz, INSTANCE_DIR / "e1004_photo_token"))
         app.state.control_registry = registry      # device_id -> DeviceCtl (traits for manual-control UI)
         # live-reload control.yaml so an actuator RELOCATE (area edit) is reflected in /rooms + /displays
         # without an ha-api restart (the read-side sibling of the controller + ingest reloads). Only the

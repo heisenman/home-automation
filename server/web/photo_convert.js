@@ -147,6 +147,27 @@ export function convert(src, opts = {}) {
   return dither(rgb, pal);
 }
 
+// Same, for RGBA that is ALREADY W x H (the browser places + scales with canvas drawImage, using placement()).
+export function convertSized(rgba, opts = {}) {
+  const o = { ...DEFAULTS, ...opts };
+  const pal = o.palette || INKS.map((k) => k.measured);
+  const rgb = new Float32Array(W * H * 3);
+  for (let i = 0, j = 0; i < W * H; i++, j += 4) { rgb[i * 3] = rgba[j]; rgb[i * 3 + 1] = rgba[j + 1]; rgb[i * 3 + 2] = rgba[j + 2]; }
+  tone(rgb, o, pal);
+  return dither(rgb, pal);
+}
+
+// Panel thumbnail (GET .../thumb): 300x400 indices, 2 per byte, high nibble first -> RGBA in the measured inks.
+export const THUMB_W = W / 4, THUMB_H = H / 4;
+export function thumbRGBA(bytes, pal = INKS.map((k) => k.measured)) {
+  const out = new Uint8ClampedArray(THUMB_W * THUMB_H * 4);
+  for (let i = 0; i < THUMB_W * THUMB_H; i++) {
+    const b = bytes[i >> 1], c = pal[(i & 1) ? (b & 15) : (b >> 4)] || [255, 0, 255];
+    out[i * 4] = c[0]; out[i * 4 + 1] = c[1]; out[i * 4 + 2] = c[2]; out[i * 4 + 3] = 255;
+  }
+  return out;
+}
+
 // Indices -> RGBA in the measured inks (approximates the glass).
 export function preview(idx, pal = INKS.map((k) => k.measured)) {
   const out = new Uint8ClampedArray(W * H * 4);

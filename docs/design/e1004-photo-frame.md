@@ -105,3 +105,28 @@ bind — same as the D1001), and a photo is not actuation (B does not bind). Sti
 - A raw (non-form) POST body reaches a custom handler in chunks via `handleBody`, then `handleRequest`.
 - Card detect GPIO15 reads 0 with a card fitted (active-low, verified live); power EN GPIO16 is active-high.
 - Upload ≈ 4.7 s per photo from `.210`; the card is written only while the display is idle.
+
+## Phase 2 — built 2026-12-19
+
+- **BFF** `server/api/e1004_photos.py` (mounted with the control plane, admin-gated): `GET /api/v1/e1004/photos`,
+  `GET …/thumb?name=`, `POST …?name=` (raw BMP body), `POST …/delete?name=`, `POST …/show?name=`. Upload body is
+  read with a hard bound (exactly one photo) into request memory, relayed, dropped. Panel URL: `HA_E1004_URL`,
+  default `http://192.168.1.102`. Token: `instance/e1004_photo_token` (must exist on the BFF host).
+- **Panel** adds `GET /photos/thumb` (300×400 indices, every 4th pixel/row, ~1.5 s; rows read forward — reading
+  them backwards walked the FAT chain each seek, 9 s) and `POST /photos/show` (select + jump to the photo page).
+- **PWA** `server/web/photos.js` (🖼 Photos, admin): pick → both conversions previewed side by side in the measured
+  inks → choose crop/fit (Hugh: decide per photo at intake) → name → upload (+ optional show now). Card list with
+  thumbnails (fetched one at a time — the panel's httpd is single-threaded), Show now, Delete (confirm).
+
+### Security once-over (2026-12-19)
+
+| Surface | Check | Result |
+|---|---|---|
+| Panel HTTP API | every route needs the Bearer token; constant-time compare; token compiled from git-ignored secrets | ✅ (401 verified) |
+| Panel file names | `[A-Za-z0-9_-]{1,40}` only, fixed dir + `.bmp` — no paths, no traversal | ✅ (`../x` → 400 verified) |
+| Panel upload | exact size + BMP header (1200×1600, 4 bpp) checked before anything touches the card; PSRAM-bounded | ✅ |
+| Panel extras | only `web_server_base` is loaded (no `web_server` UI, no web OTA, no captive portal); origin guard on | ✅ |
+| BFF routes | admin-gated (same gate as device admin); name validated before relaying; panel URL not user-controlled (no SSRF) | ✅ |
+| BFF storage | body bounded to one photo, never written/logged/cached; responses `Cache-Control: no-store` | ✅ |
+| Transport | panel leg is plain HTTP on the WPA2 air-gap (token visible to anyone already on that network) — same posture as the ESPHome OTA password there | accepted (air-gap) |
+| Residual | a job that times out (> 60 s waiting for an idle display) could, in theory, run late while the next upload refills the PSRAM buffer | low; not reachable in practice (refresh ≈ 31 s) — revisit if it ever logs a timeout |

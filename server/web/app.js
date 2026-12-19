@@ -4,6 +4,7 @@ import {
   html, render, useState, useEffect, useRef, useCallback, useMemo, createContext, useContext,
 } from "/app/vendor/preact-htm.standalone.module.js";
 import { pushSupported, pushState, enablePush, disablePush } from "/app/push.js";
+import { PhotosModal } from "/app/photos.js";   // E1004 photo frame (docs/design/e1004-photo-frame.md)
 
 // ── units (°C/°F) ────────────────────────────────────────────────────────────
 // Temperatures are STORED in Celsius (SI). The UI converts for display only. Preference persisted.
@@ -3040,6 +3041,7 @@ function App() {
   const [editDevice, setEditDevice] = useState(null);   // R8 edit modal target
   const [showAdd, setShowAdd] = useState(false);        // add-device modal
   const [showLaw, setShowLaw] = useState(false);        // unified control law panel (shadow)
+  const [showPhotos, setShowPhotos] = useState(false);  // E1004 photo frame: intake + card list (admin)
   const onEdit = (d) => (isAdmin ? setEditDevice(d) : setShowAdmin(true));
 
   // weather lane catalog (locations + metrics) — fetched once for the graph builder
@@ -3124,6 +3126,7 @@ function App() {
           ${isAdmin
             ? html`<span class="admin-on" title="Admin unlocked">🔓 Admin</span>
                    <button class="btn sm ghost" onClick=${() => setShowAdd(true)}>+ Device</button>
+                   <button class="btn sm ghost" onClick=${() => setShowPhotos(true)} title="Photos on the E1004 panel">🖼 Photos</button>
                    <button class="btn sm ghost" onClick=${lock}>Lock</button>`
             : html`<button class="btn sm" onClick=${() => setShowAdmin(true)}>🔒 Admin</button>`}
         </div>
@@ -3163,6 +3166,7 @@ function App() {
         areas=${(rooms && Array.isArray(rooms.rooms) ? rooms.rooms.map((r) => r.id).sort() : [])}
         onClose=${() => setEditDevice(null)} onSaved=${refresh} />`}
       ${showAdd && html`<${AddDeviceModal} onClose=${() => setShowAdd(false)} onSaved=${refresh} />`}
+      ${showPhotos && html`<${PhotosModal} onClose=${() => setShowPhotos(false)} getToken=${getToken} />`}
       ${showLaw && html`<${LawPanel} isAdmin=${isAdmin} onNeedAdmin=${() => setShowAdmin(true)} onClose=${() => setShowLaw(false)} />`}
     </div>
     </${UnitsCtx.Provider}>`;

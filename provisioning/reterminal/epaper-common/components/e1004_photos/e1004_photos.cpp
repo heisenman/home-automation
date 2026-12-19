@@ -124,9 +124,13 @@ void E1004Photos::do_job_() {
   } else if (this->job_ == Job::DELETE) {
     this->job_ok_ = unlink(path.c_str()) == 0;
     if (!this->job_ok_) this->job_err_ = "not found";
+  } else if (this->job_ == Job::THUMB) {
+    this->job_ok_ = this->make_thumb_(path);
+    if (!this->job_ok_) this->job_err_ = "not found or unreadable";
   }
-  if (this->job_ok_) this->rescan_();
-  ESP_LOGI(TAG, "%s %s: %s", this->job_ == Job::WRITE ? "write" : "delete", this->job_name_.c_str(),
+  if (this->job_ok_ && this->job_ != Job::THUMB) this->rescan_();
+  ESP_LOGI(TAG, "%s %s: %s", this->job_ == Job::WRITE ? "write" : this->job_ == Job::DELETE ? "delete" : "thumb",
+           this->job_name_.c_str(),
            this->job_ok_ ? "ok" : this->job_err_.c_str());
   this->job_ = Job::NONE;
   xSemaphoreGive(this->job_done_);
@@ -142,6 +146,36 @@ bool E1004Photos::run_job_(Job job, const std::string &name, uint32_t timeout_ms
     return false;
   }
   return this->job_ok_;
+}
+
+// Loop side (card access): fill up_buf_ with the THUMB_W x THUMB_H packed indices of `path`.
+bool E1004Photos::make_thumb_(const std::string &path) {
+  if (this->up_buf_ == nullptr) this->up_buf_ = (uint8_t *) heap_caps_malloc(PHOTO_BYTES, MALLOC_CAP_SPIRAM);
+  if (this->up_buf_ == nullptr) return false;
+  FILE *f = fopen(path.c_str(), "rb");
+  if (f == nullptr) return false;
+  uint8_t hdr[54];
+  int32_t w = 0, h = 0; uint16_t bpp = 0; uint32_t off = 0;
+  bool ok = fread(hdr, 1, sizeof(hdr), f) == sizeof(hdr);
+  if (ok) { memcpy(&off, hdr + 10, 4); memcpy(&w, hdr + 18, 4); memcpy(&h, hdr + 22, 4); memcpy(&bpp, hdr + 28, 2); }
+  ok = ok && w == PHOTO_W && h == PHOTO_H && bpp == 4;
+  static uint8_t row[PHOTO_W / 2];
+  const uint32_t t0 = millis();
+  memset(this->up_buf_, 0, THUMB_BYTES);
+  for (int ty = THUMB_H - 1; ty >= 0 && ok; ty--) {   // file rows are bottom-up: walk them FORWARD (FAT seeks
+    const int y = ty * 4, r = PHOTO_H - 1 - y;          // backwards re-walk the cluster chain: ~9 s vs fast)
+    ok = fseek(f, off + (long) r * (PHOTO_W / 2), SEEK_SET) == 0 && fread(row, 1, sizeof(row), f) == sizeof(row);
+    for (int tx = 0; tx < THUMB_W && ok; tx++) {
+      const int x = tx * 4;
+      const uint8_t k = (x & 1) ? (row[x / 2] & 0x0F) : (row[x / 2] >> 4);
+      const size_t i = (size_t) ty * THUMB_W + tx;
+      this->up_buf_[i / 2] |= (i & 1) ? k : (uint8_t) (k << 4);
+    }
+  }
+  fclose(f);
+  ESP_LOGD(TAG, "thumb %s: %u ms", path.c_str(), (unsigned) (millis() - t0));
+  this->thumb_len_ = ok ? THUMB_BYTES : 0;
+  return ok;
 }
 
 bool E1004Photos::valid_name_(const std::string &n) {
@@ -197,6 +231,14 @@ void E1004Photos::handleRequest(AsyncWebServerRequest *request) {
     j += "],\"current\":\"" + (this->cur_ < this->names_.size() ? this->names_[this->cur_] : std::string()) + "\"}";
     return send_json(request, 200, j);
   }
+  if (request->method() == HTTP_GET && u == "/photos/thumb") {
+    if (!this->authorized_(request)) return send_json(request, 401, "{\"error\":\"unauthorized\"}");
+    std::string name = request->arg("name");
+    if (!valid_name_(name)) return send_json(request, 400, "{\"error\":\"name\"}");
+    if (!this->run_job_(Job::THUMB, name, 60000))
+      return send_json(request, 404, "{\"error\":\"" + this->job_err_ + "\"}");
+    return request->send(request->beginResponse(200, "application/octet-stream", this->up_buf_, this->thumb_len_));
+  }
   if (request->method() != HTTP_POST) return send_json(request, 400, "{\"error\":\"method\"}");
 
   if (u == "/photos/upload") {
@@ -215,6 +257,16 @@ void E1004Photos::handleRequest(AsyncWebServerRequest *request) {
       return send_json(request, this->up_status_, std::string("{\"error\":\"") + this->up_err_ + "\"}");
     bool ok = this->run_job_(Job::WRITE, name, 60000);
     return send_json(request, ok ? 200 : 503, ok ? "{\"ok\":true}" : "{\"error\":\"" + this->job_err_ + "\"}");
+  }
+  if (u == "/photos/show") {
+    if (!this->authorized_(request)) return send_json(request, 401, "{\"error\":\"unauthorized\"}");
+    std::string name = request->arg("name");
+    LockGuard g(this->lock_);
+    auto it = std::find(this->names_.begin(), this->names_.end(), name);
+    if (it == this->names_.end()) return send_json(request, 404, "{\"error\":\"not found\"}");
+    this->cur_ = (size_t) (it - this->names_.begin());
+    this->show_req_ = true;                            // picked up by the YAML within a few seconds
+    return send_json(request, 200, "{\"ok\":true}");
   }
   if (u == "/photos/delete") {
     if (!this->authorized_(request)) return send_json(request, 401, "{\"error\":\"unauthorized\"}");

@@ -387,3 +387,19 @@ details > summary { cursor: pointer; }
   .law-sched .field { flex-wrap: wrap; }
   .law-sched .field label { width: 100%; }
 }
+
+/* ── E1004 photo frame (photos.js) ── */
+.photos-modal { max-width: 760px; }
+.photo-choices { display: flex; gap: 12px; flex-wrap: wrap; margin: 8px 0; }
+.photo-choice { display: flex; flex-direction: column; gap: 6px; padding: 8px; border: 2px solid transparent;
+  border-radius: 10px; cursor: pointer; }
+.photo-choice.sel { border-color: var(--accent); }
+.photo-choice input { display: none; }
+.photo-preview { width: 240px; height: 320px; background: #fff; border-radius: 4px; }
+.photo-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; margin: 8px 0; }
+.photo-tile { display: flex; flex-direction: column; gap: 4px; padding: 6px; border-radius: 8px;
+  border: 1px solid transparent; }
+.photo-tile.current { border-color: var(--accent); }
+.photo-thumb { width: 150px; height: 200px; background: #222; border-radius: 4px; }
+.photo-name { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.photo-actions { display: flex; gap: 6px; }

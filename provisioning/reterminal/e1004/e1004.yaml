@@ -192,6 +192,15 @@ script:
       - script.execute: maybe_redraw
 
 interval:
+  - interval: 2s                     # PWA "show on panel" (POST /photos/show): jump to the photo page, draw it
+    then:
+      - if:
+          condition: { lambda: 'return id(photos).take_show_request();' }
+          then:
+            - lambda: |-
+                id(g_view) = 2; id(g_force_draw) = true;
+                ESP_LOGI("photo", "show requested -> %s", id(photos).current().c_str());
+            - script.execute: maybe_redraw
   - interval: 60s                    # photo page: advance to the next photo every Photo Interval
     then:
       - lambda: |-
