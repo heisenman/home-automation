@@ -9,8 +9,10 @@
 ## Goal and Hugh's scope decisions (2026-12-19)
 - **Two jobs:** a home-automation **status display** (D1001-class render) and a **picture frame**.
 - **Status mode first.** The picture frame is a later, separate track.
-- **Photos never go through the HA server** — "not ready to mix my home automation server with my fileserver."
-  Photos reach the **microSD card by a separate path** and are decoded/dithered **on the device**.
+- **The HA server may relay photos, never store them** (clarified 2026-12-19, superseding an earlier misreading):
+  "not ready to make the home automation server my fileserver at the same time." The PWA converts each image **in
+  the browser** (resize/crop + dither to the 6 inks); the BFF passes the bytes through to the E1004, which keeps
+  them on its **microSD card** — the card is the photo library, not the server.
 - **Portrait** orientation (the panel's native 1200×1600). **USB wall power** (deep sleep off by default).
 - **Keys: the FRONT defines what each key does.** The back buttons duplicate them; their printed labels are not honoured.
 
@@ -76,7 +78,7 @@ display + render, and keys. Toolchain: the pinned `ghcr.io/esphome/esphome:2026.
 5. **Registry/area** — rename `e1004-bench` → `e1004-<area>` and register (gated) once placed.
 6. **Compiler warnings** (newer GCC) in the shared JSON lambdas: `-Wformat` + `-Wdangling-reference`.
 7. **E1001 OTA** with the boot-gate fix — optional, Hugh's call.
-8. **Photo-frame track** — SD-local, on-device decode/dither; not started.
+8. **Photo-frame track** — PWA loader: browser-side conversion, BFF pass-through (no server copy), stored on the SD card; planning.
 
 ## The house map
 The data already exists: `GET /api/v1/rooms` (ADR-0026) returns the canonical room graph — **21 rooms, 20 with
