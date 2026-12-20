@@ -31,7 +31,7 @@ re-check: [runbook Entry 7](runbook-device-verification.md).
 - **Open, lower priority:** coin cell unknown (don't open the case during dev); SHT40 reads ~29.7 °C (self-heat?);
   battery curve is the E1001's as a placeholder; new-GCC `-Wformat`/`-Wdangling-reference` in the shared JSON
   lambdas; E1001 OTA'd 2026-12-20 with the boot-gate + /house fixes (done); photo frame DONE (see above)
-  not started; register/rename once placed (gated).
+  register/rename once placed (gated).
 
 ## 🔴 2026-11-23 — air-gap standby falsely promotes and fences ha-2's controller (root cause open)
 
