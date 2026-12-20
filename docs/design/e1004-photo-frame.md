@@ -1,6 +1,6 @@
 # E1004 photo frame — design
 
-Status: **phase 1 DONE + verified on the glass (Hugh, 2026-12-19: "photos look great, refresh advances through them"; `91dc05b`). Phase 2 (BFF pass-through + PWA page) next.** Parent: [e1004-intake.md](e1004-intake.md).
+Status: **phase 1 DONE + verified on the glass (Hugh, 2026-12-19: "photos look great, refresh advances through them"; `91dc05b`). Phase 2 (PWA + BFF pass-through) live on ha-2 `85836a5` and verified by Hugh 2026-12-20 ("works well").** Parent: [e1004-intake.md](e1004-intake.md).
 
 ## Requirements (Hugh, 2026-12-19)
 

@@ -7,7 +7,7 @@
 > is superseded: the real cluster is **.210 (dev/bridge) ↔ ha-2 (air-gap dictator)**. Verify state live/`git`,
 > not from these notes (they are suspect leads).
 
-## 🟡 2026-12-19 — reTerminal E1004 status panel: built, keys fixed; photo frame live (phase 2 on ha-2); next = Hugh's PWA click-through
+## 🟡 2026-12-19 — reTerminal E1004 status panel: built, keys fixed; photo frame DONE + verified; next = placement/rename
 
 Bench unit `e1004-bench` on `.210` USB (air-gap `192.168.1.102`). Full record: [design/e1004-intake.md](design/e1004-intake.md);
 re-check: [runbook Entry 7](runbook-device-verification.md).
@@ -24,8 +24,10 @@ re-check: [runbook Entry 7](runbook-device-verification.md).
 - **✅ Photo frame phase 2 built + live on ha-2 (2026-12-19, `85836a5`):** PWA 🖼 Photos (admin) — per-photo crop/fit
   preview at intake, upload, card list with thumbnails, Show now, Delete; BFF relays only (no copy). Token on ha-2 at
   `instance/e1004_photo_token`. Security once-over in the design doc.
-- **🔴 RESUME HERE — Hugh's click-through of the PWA photo page** (first real use from his browser; no browser on .210
-  to test the UI). Then: panel placement + rename `e1004-bench` → `e1004-<area>` (update `HA_E1004_URL` if its IP changes).
+- **✅ PWA photo page verified by Hugh (2026-12-20):** photos added + selected from his browser, "works well"; card now
+  holds 4 photos; no photo file on ha-2.
+- **Next (when Hugh's ready):** panel placement + rename `e1004-bench` → `e1004-<area>` (update `HA_E1004_URL` if its IP
+  changes); lower-priority items below.
 - **Open, lower priority:** coin cell unknown (don't open the case during dev); SHT40 reads ~29.7 °C (self-heat?);
   battery curve is the E1001's as a placeholder; new-GCC `-Wformat`/`-Wdangling-reference` in the shared JSON
   lambdas; optional E1001 OTA to pick up the boot-gate fix; photo-frame track (PWA loader: browser converts, BFF relays without keeping a copy, SD card is the library; planning)
