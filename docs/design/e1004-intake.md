@@ -77,7 +77,7 @@ display + render, and keys. Toolchain: the pinned `ghcr.io/esphome/esphome:2026.
 4. **Battery characterization** — profile the 5000 mAh cell (`tools/e1001_profile.py`) and push as data.
 5. **Registry/area** — rename `e1004-bench` → `e1004-<area>` and register (gated) once placed.
 6. **Compiler warnings** (newer GCC) in the shared JSON lambdas: `-Wformat` + `-Wdangling-reference`.
-7. **E1001 OTA** to pick up two shared fixes: the boot-gate fix (`50d8b11`) and the `/house` 8 kB buffer (`ed5ab38`, scene name) — Hugh's call.
+7. ✅ **E1001 OTA** (2026-12-20, ESPHome 2026.6.5, OTA to `.1.131`): picked up the boot-gate fix (`50d8b11`) and the `/house` 8 kB buffer (`ed5ab38`); verified `scene=Sleep`, 11 rooms, online on USB.
 8. ✅ **Photo frame** (2026-12-19/20, `91dc05b` + `85836a5`) — live and verified by Hugh: page 3, PWA 🖼 Photos intake (crop/fit per photo), BFF relay only, SD card is the library. See [e1004-photo-frame.md](e1004-photo-frame.md).
 
 ## The house map
