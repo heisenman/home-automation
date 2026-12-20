@@ -71,14 +71,14 @@ display + render, and keys. Toolchain: the pinned `ghcr.io/esphome/esphome:2026.
 - Boot-gate false trip found + fixed (`50d8b11`): it read the charger before its first poll.
 
 ## Open items
-1. **Keys misbehave in use** — page switches sometimes revert; cause unknown. Instrument first (log every edge + action, footer "last key"), re-test one press at a time, then fix. Page 1 map + page 2 table are built and confirmed on the glass (`7170293`).
+1. ✅ **Keys** (2026-12-19, `ef4f96f`) — instrumented re-test: no multi-pulse; the reverts were presses made during a ~31 s refresh, queued then drawn. Presses during a refresh are now ignored; keys bound by printed symbol (right arrow next, left arrow prev, refresh = refresh / next photo).
 2. **Coin cell** — check when the case is opened after dev.
 3. **SHT40 self-heating** — compare against a reference sensor before registering it.
 4. **Battery characterization** — profile the 5000 mAh cell (`tools/e1001_profile.py`) and push as data.
 5. **Registry/area** — rename `e1004-bench` → `e1004-<area>` and register (gated) once placed.
 6. **Compiler warnings** (newer GCC) in the shared JSON lambdas: `-Wformat` + `-Wdangling-reference`.
-7. **E1001 OTA** with the boot-gate fix — optional, Hugh's call.
-8. **Photo-frame track** — PWA loader: browser-side conversion, BFF pass-through (no server copy), stored on the SD card; planning.
+7. **E1001 OTA** to pick up two shared fixes: the boot-gate fix (`50d8b11`) and the `/house` 8 kB buffer (`ed5ab38`, scene name) — Hugh's call.
+8. ✅ **Photo frame** (2026-12-19/20, `91dc05b` + `85836a5`) — live and verified by Hugh: page 3, PWA 🖼 Photos intake (crop/fit per photo), BFF relay only, SD card is the library. See [e1004-photo-frame.md](e1004-photo-frame.md).
 
 ## The house map
 The data already exists: `GET /api/v1/rooms` (ADR-0026) returns the canonical room graph — **21 rooms, 20 with
