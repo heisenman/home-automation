@@ -398,7 +398,7 @@ same board under its old name; ignore it, or clear it with an empty retained pub
 - **Display:** a full refresh takes ~31 s.
 - **Photo frame (2026-12-19, `91dc05b`):** microSD mounted over the shared SPI bus; page 3 shows photos from `/sdcard/photos`.
   Re-check (read-only): `curl -s -H "Authorization: Bearer $(cat instance/e1004_photo_token)" http://192.168.1.102/photos`
-  → `"mounted":true` and the photo names. Boot log (`e1004-bench/debug`, tag `e1004_photos`) shows `card-detect GPIO15 level=0` and the count.
+  → `"mounted":true` and the photo names. Daily change hour: `e1004-bench/number/photo_change_hour/state` (default 2 = 02:00 local). Boot log (`e1004-bench/debug`, tag `e1004_photos`) shows `card-detect GPIO15 level=0` and the count.
 
 **Re-check (on `.210`):**
 ```sh

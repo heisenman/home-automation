@@ -95,8 +95,8 @@ e1004_photos:
 # driver drops while busy is simply retried on the next 10s tick (the flags stay set until a frame really renders).
 globals:
   - id: g_view                       # 0 = house map (page 1), 1 = room table (page 2), 2 = photo (page 3)
-    type: int
-    restore_value: false
+    type: int                        # PERSISTED (2026-12-20): a frame stays a frame after a power blip / update
+    restore_value: true
     initial_value: '0'
   - id: g_sig_now                    # signature of what the CURRENT page would show right now
     type: std::string
@@ -122,10 +122,14 @@ globals:
     type: uint32_t
     restore_value: false
     initial_value: '0'
-  - id: g_photo_rot_s                # photo page: show the next photo after this long; runtime (Photo Interval), persisted
+  - id: g_photo_hour                 # photo page: change photo ONCE A DAY at this local hour (Catherine/Hugh 2026-12-20:
+    type: int                        # the ~31 s flashing full refresh is unpleasant to watch -> do it at night). Runtime
+    restore_value: true              # (Photo Change Hour), persisted.
+    initial_value: '2'
+  - id: g_photo_last_day             # year*1000 + day-of-year of the last daily change: once per day, even across reboots
     type: int
     restore_value: true
-    initial_value: '3600'
+    initial_value: '-1'
   - id: g_redraw_gap_s               # minimum gap between data-driven redraws; runtime (Redraw Gap number), persisted
     type: int
     restore_value: true
@@ -201,13 +205,17 @@ interval:
                 id(g_view) = 2; id(g_force_draw) = true;
                 ESP_LOGI("photo", "show requested -> %s", id(photos).current().c_str());
             - script.execute: maybe_redraw
-  - interval: 60s                    # photo page: advance to the next photo every Photo Interval
+  - interval: 60s                    # photo page: advance to the next photo once a day, during Photo Change Hour (local)
     then:
       - lambda: |-
           if (id(g_view) != 2 || id(photos).count() < 2) return;
-          if (millis() - id(g_last_draw_ms) < (uint32_t) id(g_photo_rot_s) * 1000) return;
+          auto t = id(sntp_time).now();
+          if (!t.is_valid() || t.hour != id(g_photo_hour)) return;          // no clock -> never change by itself
+          const int day = t.year * 1000 + t.day_of_year;
+          if (day == id(g_photo_last_day)) return;                         // already changed today
+          id(g_photo_last_day) = day;
           id(photos).next(); id(g_force_draw) = true;
-          ESP_LOGI("photo", "rotate -> %s", id(photos).current().c_str());
+          ESP_LOGI("photo", "daily change (%02d:%02d) -> %s", t.hour, t.minute, id(photos).current().c_str());
       - script.execute: maybe_redraw
   - interval: 10s                    # retry pending draws (forced / alerts) even if a fetch is skipped (on battery)
     then:
@@ -218,15 +226,14 @@ interval:
 
 number:
   - platform: template
-    name: "Photo Interval"           # e1004-bench/number/photo_interval/command (seconds) — photo page rotation
-    id: num_photo_interval
-    unit_of_measurement: s
-    min_value: 60
-    max_value: 86400
-    step: 60
-    lambda: 'return id(g_photo_rot_s);'
+    name: "Photo Change Hour"        # e1004-bench/number/photo_change_hour/command (0-23, local) — daily photo change
+    id: num_photo_hour
+    min_value: 0
+    max_value: 23
+    step: 1
+    lambda: 'return id(g_photo_hour);'
     set_action:
-      - lambda: 'id(g_photo_rot_s) = (int) x;'
+      - lambda: 'id(g_photo_hour) = (int) x;'
   - platform: template
     name: "Redraw Gap"               # e1004-bench/number/redraw_gap/command  (seconds) — min gap between data redraws
     id: num_redraw_gap

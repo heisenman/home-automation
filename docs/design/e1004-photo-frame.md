@@ -93,7 +93,10 @@ bind — same as the D1001), and a photo is not actuation (B does not bind). Sti
 
 - Palette/tone: the published starting values looked great on our glass with both test photos — keep unless a photo shows a problem.
 - Hugh's answers: crop vs fit default; card listing/delete in the PWA (assumed yes, phase 2).
-- Rotation: how often photo mode changes picture (≥ 1 min; each change is a ~31 s full refresh).
+- ✅ Rotation (2026-12-20, Catherine via Hugh: the flashing ~31 s change is unpleasant to watch): **once a day at 02:00 local**
+  (`Photo Change Hour` number, persisted; needs a valid clock, else it never changes by itself). Refresh key / PWA
+  "Show now" still change it on demand. The page (map / rooms / photo) now persists across reboots.
+- After a reboot the photo list restarts at the first name (alphabetical) — persist the current photo if that matters.
 
 ## Phase 1 learnings (gotchas)
 
