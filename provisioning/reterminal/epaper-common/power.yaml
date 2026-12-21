@@ -2,6 +2,8 @@
 # e1001/e1001.yaml and e1004/e1004.yaml. Split VERBATIM from e1001.yaml (2026-12-19).
 # Requires substitutions: edge_node, charger_i2c, batt_soc_lut, prof_*, pp_debounce, pp_recheck_s.
 # Requires ids: epaper (device display), ds (sleep.yaml), buzzer_chime (buzzer.yaml), sb_relay (ble_relay.yaml).
+# Requires device-owned scripts: request_redraw (boot / warn / recovery: draw if the device's policy wants it; must not
+#   draw while g_pp_dark) and paint_now (draw immediately and return only when the glass is DONE: deep sleep follows).
 
 esphome:
   on_boot:
@@ -25,12 +27,23 @@ esphome:
         - component.update: charger  # power_good() is a CACHED read (false until the first poll) -> poll it NOW, or
         - delay: 300ms               # a board on USB reads "on battery" at boot (seen on the E1004 bring-up 2026-12-19).
         - lambda: |-
-            float bv = id(batt_v).state;
+            const bool sim = id(g_pp_sim) > 0 && --id(g_pp_sim) > 0;   // Test PP Floor: one simulated wake, then real
+            const bool wall = id(charger)->power_good() && !sim;
+            float bv = sim ? 3.40f : id(batt_v).state;
+            if (wall) { id(g_pp_charge_me) = false; return; }          // powered again -> normal boot replaces CHARGE ME
+            if (id(g_pp_charge_me)) {                                  // CHARGE ME is already on the glass
+              if (std::isnan(bv) || bv * 1000.0f < id(g_boot_release_mv)) {
+                id(g_pp_dark) = true;
+                ESP_LOGW("battpp", "still low (%.2fV) on battery -> stay dark + silent", bv);
+                return;
+              }
+              id(g_pp_charge_me) = false;                              // charged/swapped cell -> normal boot
+            }
             // No reading yet: NaN, or an implausible <2.5V (the ADC reads 0 before the sense rail settles; a real 1S
             // Li-ion cell below 2.5V is already past its protection cut-off and could not be running this code).
             if (std::isnan(bv) || bv < 2.5f) return;
             int mv = (int)(bv * 1000.0f + 0.5f);
-            if (!id(charger)->power_good() && mv < id(g_boot_gate_mv)) {
+            if (mv < id(g_boot_gate_mv)) {
               id(g_pp_dark) = true;
               ESP_LOGW("battpp", "boot-gate: cell %dmV < gate %dmV on battery -> holding display DARK", mv, id(g_boot_gate_mv));
             }
@@ -39,7 +52,7 @@ esphome:
         - if:
             condition: { lambda: 'return !id(g_pp_dark);' }
             then:
-              - component.update: epaper
+              - script.execute: request_redraw
 
 mqtt:
   on_connect:                        # re-assert the retained active-profile status on every (re)connect. The
@@ -114,6 +127,32 @@ mqtt:
 # D1001's power_ctx_publish (beachhead_main.c:597); the coordinator's event-reconcile consumes home/edge/+/event
 # and rebalances coverage on relaying->false (rollup-ladder-and-replica-sync.md:190).
 script:
+  # Run floor reached on battery: paint CHARGE ME ONCE, wait for the glass, deep-sleep. g_pp_charge_me persists, so each
+  # recheck wake stays dark + silent and comes straight back here, until wall power or a charged cell clears it.
+  - id: pp_floor_sleep
+    mode: single
+    then:
+      - if:
+          condition: { lambda: 'return !id(g_pp_charge_me);' }
+          then:
+            - lambda: |-
+                id(g_pp_charge_me) = true;
+                ESP_LOGW("battpp", "run floor reached on battery -> CHARGE ME, then sleep");
+            - delay: 1500ms                          # globals save on a 1 s poll...
+            - lambda: 'global_preferences->sync();'  # ...on flash BEFORE the paint: a brownout can't cause a paint loop
+            - script.execute: paint_now
+            - script.wait: paint_now
+          else:
+            - delay: 15s                             # recheck wake: time to publish battery/power state over MQTT
+      - component.update: charger                    # last look: plugged in meanwhile?
+      - delay: 300ms
+      - if:
+          condition: { lambda: 'return id(g_pp_charge_me) && (id(g_pp_sim) > 0 || !id(charger)->power_good());' }
+          then:
+            - lambda: 'ESP_LOGW("battpp", "low battery -> deep sleep, silent recheck later");'
+            - deep_sleep.allow: ds
+            - deep_sleep.enter: { id: ds, sleep_duration: !lambda 'return (uint32_t) (id(g_pp_sim) > 0 ? 45 : ${pp_recheck_s}) * 1000;' }
+
   - id: publish_edge_event           # emits the envelope for id(g_pub_wall); caller sets g_pub_wall then executes
     then:
       - lambda: |-
@@ -153,17 +192,22 @@ interval:
   - interval: 10s
     then:
       - lambda: |-
-          float bv = id(batt_v).state;
-          if (std::isnan(bv)) return;
-          int mv = (int)(bv * 1000.0f + 0.5f);
-          bool wall = id(charger)->power_good();
-          // recover a boot-gate dark hold once charging or climbed past the release floor
-          if (id(g_pp_dark) && (wall || mv >= id(g_boot_release_mv))) { id(g_pp_dark) = false; id(g_pp_do_redraw) = true; }
-          if (wall) {                                   // plugged/charging: safe -> clear warn, reset streak
+          const bool sim = id(g_pp_sim) > 0;
+          if (id(charger)->power_good() && !sim) {      // plugged/charging: safe -> clear everything, back to normal
             id(g_pp_low_streak) = 0;
-            if (id(g_pp_warned)) { id(g_pp_warned) = false; id(g_pp_do_redraw) = true; }
+            if (id(g_pp_dark) || id(g_pp_warned) || id(g_pp_charge_me)) id(g_pp_do_redraw) = true;
+            id(g_pp_dark) = id(g_pp_warned) = id(g_pp_charge_me) = false;
             return;
           }
+          float bv = sim ? 3.40f : id(batt_v).state;
+          if (std::isnan(bv)) return;
+          int mv = (int)(bv * 1000.0f + 0.5f);
+          if (id(g_pp_charge_me)) {                     // CHARGE ME is up: only a charged cell (or wall) ends it
+            if (mv >= id(g_boot_release_mv)) { id(g_pp_charge_me) = id(g_pp_dark) = false; id(g_pp_do_redraw) = true; }
+            else id(g_pp_do_shutdown) = true;
+            return;
+          }
+          if (id(g_pp_dark) && mv >= id(g_boot_release_mv)) { id(g_pp_dark) = false; id(g_pp_do_redraw) = true; }
           if (mv <= id(g_warn_mv) && !id(g_pp_warned)) { id(g_pp_warned) = true; id(g_pp_do_warn) = true; }
           else if (mv >= id(g_warn_clear_mv) && id(g_pp_warned)) { id(g_pp_warned) = false; id(g_pp_do_redraw) = true; }
           if (mv <= id(g_run_floor_mv)) { if (++id(g_pp_low_streak) >= ${pp_debounce}) id(g_pp_do_shutdown) = true; }
@@ -176,16 +220,13 @@ interval:
           condition: { lambda: 'return id(g_pp_do_warn) || id(g_pp_do_redraw);' }
           then:
             - lambda: 'id(g_pp_do_warn) = false; id(g_pp_do_redraw) = false;'
-            - component.update: epaper
+            - script.execute: request_redraw
       - if:
           condition: { lambda: 'return id(g_pp_do_shutdown);' }
           then:
             - lambda: |-
-                id(g_pp_do_shutdown) = false; id(g_pp_charge_me) = true;
-                ESP_LOGW("battpp", "run floor reached on battery -> CHARGE ME + deep-sleep-at-floor %ds", ${pp_recheck_s});
-            - component.update: epaper                 # paint CHARGE ME once; e-ink then holds it at ~0 power
-            - deep_sleep.allow: ds
-            - deep_sleep.enter: { id: ds, sleep_duration: !lambda 'return (uint32_t) ${pp_recheck_s} * 1000;' }
+                id(g_pp_do_shutdown) = false;
+                if (!id(pp_floor_sleep).is_running()) id(pp_floor_sleep).execute();
 
 globals:
   - id: g_edge_wall                  # edge-node: last-published on_wall (-1 unknown / 0 batt / 1 wall) for edge-only pub
@@ -265,10 +306,14 @@ globals:
     type: bool
     restore_value: false
     initial_value: 'false'
-  - id: g_pp_charge_me               # at the run floor -> renderer paints the full-screen CHARGE ME frame
-    type: bool
-    restore_value: false
+  - id: g_pp_charge_me               # at the run floor -> renderer paints the full-screen CHARGE ME frame. PERSISTED:
+    type: bool                       # "already on the glass", so recheck wakes neither repaint nor chime
+    restore_value: true
     initial_value: 'false'
+  - id: g_pp_sim                     # Test PP Floor: boots left in the simulated low battery (0 = off); ends by itself
+    type: int
+    restore_value: true
+    initial_value: '0'
   - id: g_pp_do_warn                 # monitor->action intent flags (lambda decides; if-blocks actuate the components)
     type: bool
     restore_value: false
@@ -338,10 +383,9 @@ button:
       - lambda: 'id(g_pp_warned) = !id(g_pp_warned); id(g_pp_charge_me) = false;'
       - component.update: epaper
   - platform: template
-    name: "Test PP ChargeMe"         # toggle the full-screen CHARGE ME floor frame (no sleep, for eyeballing)
-    on_press:
-      - lambda: 'id(g_pp_charge_me) = !id(g_pp_charge_me); id(g_pp_warned) = false;'
-      - component.update: epaper
+    name: "Test PP Floor"            # full low-battery path on USB: CHARGE ME -> sleep 45 s -> one dark, silent wake ->
+    on_press:                        # sleep 45 s -> normal boot. Self-ending. (replaces Test PP ChargeMe)
+      - lambda: 'id(g_pp_sim) = 2; ESP_LOGW("battpp", "TEST: simulating a 3400mV cell on battery");'
   # Edge-node test hooks: simulate a wall<->battery transition WITHOUT physically unplugging (HIZ won't fake it
   # — VBUS stays present in HIZ, so power_good stays ON, which is correct). Validates the envelope + the
   # coordinator's rebalance end-to-end. Does NOT touch g_edge_wall, so the next real transition still fires.

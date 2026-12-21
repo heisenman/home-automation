@@ -26,9 +26,9 @@ re-check: [runbook Entry 7](runbook-device-verification.md).
   `instance/e1004_photo_token`. Security once-over in the design doc.
 - **✅ PWA photo page verified by Hugh (2026-12-20):** photos added + selected from his browser, "works well"; card now
   holds 4 photos; no photo file on ha-2.
-- **E1004 on battery (found 2026-12-21, awaiting Hugh's go):** the photo page hides the low-battery warning, and by the code each
-  hourly low-battery wake can redraw + chime. Proposed: show CHARGE ME once, then stay dark and silent until powered.
-  Also: every restart redraws the photo twice (boot draw, then "first data").
+- **✅ Low battery + single boot draw (2026-12-21):** CHARGE ME once, then dark + silent until powered; one draw per boot, after
+  the card / full fetch is ready. Verified live with `Test PP Floor` (simulated cell; not yet a real drain). Shared `power.yaml` /
+  `buzzer.yaml` changed: the E1001 builds with them but has NOT been flashed with them.
 - **Next (when Hugh's ready):** panel placement + rename `e1004-bench` → `e1004-<area>` (update `HA_E1004_URL` if its IP
   changes); lower-priority items below.
 - **Open, lower priority:** coin cell unknown (don't open the case during dev); SHT40 reads ~29.7 °C (self-heat?);

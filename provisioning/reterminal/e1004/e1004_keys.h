@@ -48,9 +48,9 @@ inline void key_edge(int k, bool down) {
   }
 }
 
-// A full Spectra 6 refresh measures ~30.3-30.7 s; treat the glass as busy for 35 s after a frame is started.
+// A full Spectra 6 refresh measures ~30.3-30.9 s, plus ~4.8 s to read a photo off the card first (35.9 s seen): busy = 40 s.
 // Shared with the redraw policy (maybe_redraw) so "busy" means the same thing everywhere.
-static const uint32_t REFRESH_BUSY_MS = 35000;
+static const uint32_t REFRESH_BUSY_MS = 40000;
 
 inline bool refresh_in_flight(uint32_t last_draw_ms) {
   return last_draw_ms != 0 && esphome::millis() - last_draw_ms < REFRESH_BUSY_MS;

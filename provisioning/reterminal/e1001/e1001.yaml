@@ -70,6 +70,15 @@ packages:                            # shared E-series modules (provisioning/ret
 script:
   - id: data_ready                   # rooms.yaml hook, run after each fetch: the E1001 always redraws (its behavior
     then:                            # before the split — the E1004 instead redraws only on visible change)
+      - script.execute: request_redraw
+  - id: request_redraw               # power.yaml hook: draw, unless low battery holds the glass (dark / CHARGE ME)
+    then:
+      - if:
+          condition: { lambda: 'return !id(g_pp_dark) && !id(g_pp_charge_me);' }
+          then:
+            - component.update: epaper
+  - id: paint_now                    # power.yaml hook: this driver refreshes inside update(), so it is done on return
+    then:
       - component.update: epaper
 
 esphome:

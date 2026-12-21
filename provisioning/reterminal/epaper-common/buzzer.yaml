@@ -6,7 +6,7 @@ script:
   - id: buzzer_chime                 # fire a short chime for a critical alert / low-battery warn. EASY-DISABLE
     then:                            # ([[feedback-audio-easy-disable]]): silent no-op unless g_buzzer_en (Buzzer Enable).
       - if:
-          condition: { lambda: 'return id(g_buzzer_en);' }
+          condition: { lambda: 'return id(g_buzzer_en) && !id(g_pp_charge_me);' }   # silent once CHARGE ME is up
           then:
             - rtttl.play: "chime:d=8,o=6,b=180:c,e"
 

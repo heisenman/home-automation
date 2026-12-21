@@ -45,8 +45,8 @@ void E1004Photos::setup() {
   // Mount BEFORE the boot draw (power.yaml on_boot -100; the display is idle here), or a panel that boots on the photo
   // page paints "no SD card" and then blocks the mount for the whole refresh (seen 2026-12-21). loop() retries.
   if (!this->try_mount_()) {
-    this->next_mount_ms_ = millis() + 60000;
-    ESP_LOGW(TAG, "SD mount failed at boot; retry in 60 s");
+    this->next_mount_ms_ = millis() + 5000;
+    ESP_LOGW(TAG, "SD mount failed at boot; retrying");
   }
 }
 
@@ -100,8 +100,9 @@ void E1004Photos::loop() {
   const uint32_t now = millis();
   if (!this->mounted_ && now >= this->next_mount_ms_ && !this->busy_()) {
     if (!this->try_mount_()) {
-      this->next_mount_ms_ = now + 60000;              // no/unreadable card: retry each minute
-      ESP_LOGW(TAG, "SD mount failed; retry in 60 s");
+      // no/unreadable card: every 5 s during the first minute (the first photo draw waits for it), then each minute
+      this->next_mount_ms_ = now + (now < 60000 ? 5000 : 60000);
+      ESP_LOGW(TAG, "SD mount failed; will retry");
     }
   }
   if (this->job_ != Job::NONE && !this->busy_()) this->do_job_();

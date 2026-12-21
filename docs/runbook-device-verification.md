@@ -399,9 +399,11 @@ same board under its old name; ignore it, or clear it with an empty retained pub
 - **Photo frame (2026-12-19, `91dc05b`):** microSD mounted over the shared SPI bus; page 3 shows photos from `/sdcard/photos`.
   Re-check (read-only): `curl -s -H "Authorization: Bearer $(cat instance/e1004_photo_token)" http://192.168.1.102/photos`
   → `"mounted":true` and the photo names. Daily change hour: `e1004-bench/number/photo_change_hour/state` (default 2 = 02:00 local). Boot log (`e1004-bench/debug`, tag `e1004_photos`) shows `card-detect GPIO15 level=0` and the count.
-- **Offline / "no SD card" on the photo page → check POWER first (2026-12-21):** on battery at or below 3450 mV it sleeps and wakes
-  hourly for ~30 s. Retained tells: `binary_sensor/power_good/state` OFF, `sensor/input_source/state` no_input, `status` offline.
-  Plugging in does not wake it: press a key or wait for the hourly wake. The photo page does not show the low-battery warning.
+- **Offline → check POWER first (2026-12-21):** on battery at or below 3450 mV it paints CHARGE ME once, then sleeps and wakes hourly
+  for ~25 s, dark and silent, until USB power or a cell >= 3700 mV. Retained tells: `binary_sensor/power_good/state` OFF,
+  `sensor/input_source/state` no_input, `status` offline. Plugging in does not wake it: press a key or wait for the hourly wake.
+  Re-check the whole path on USB (~4 min, ends by itself): `mosquitto_pub -h 192.168.1.200 -t e1004-bench/button/test_pp_floor/command -m PRESS`
+  → `e1004-bench/debug` shows ONE `Display update took` for CHARGE ME, a silent wake, then ONE for the normal boot.
 
 **Re-check (on `.210`):**
 ```sh
