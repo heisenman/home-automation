@@ -162,7 +162,8 @@ script:
           }
           id(g_sig_now) = s;
           std::string a = id(g_alert_crit) ? "C|" : "|";
-          if (id(g_view) == 2) a = "photo";             // the photo page shows no alerts -> they never redraw it
+          // the photo page shows no alerts -> they never redraw it; a card that mounts late does, without the gap
+          if (id(g_view) == 2) a = id(photos).mounted() ? "photo|sd" : "photo|nosd";
           else for (auto &l : id(g_alerts)) a += l + ";";
           id(g_alert_sig_now) = a;
   - id: maybe_redraw                 # the policy: decide whether this tick draws

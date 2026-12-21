@@ -42,6 +42,12 @@ void E1004Photos::setup() {
   }
   this->base_->init();
   this->base_->add_handler(this);
+  // Mount BEFORE the boot draw (power.yaml on_boot -100; the display is idle here), or a panel that boots on the photo
+  // page paints "no SD card" and then blocks the mount for the whole refresh (seen 2026-12-21). loop() retries.
+  if (!this->try_mount_()) {
+    this->next_mount_ms_ = millis() + 60000;
+    ESP_LOGW(TAG, "SD mount failed at boot; retry in 60 s");
+  }
 }
 
 void E1004Photos::dump_config() {
