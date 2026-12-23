@@ -160,3 +160,16 @@ devices:
     manual: true
     traits:
       switchable: {label: Power, now_metric: relay_on, power_mode: cycle_only, cycle: {max_s: 120}}
+
+  # Tuya LAN dimmer (Lotus DNA042CU2, ADR-0044) — ha-tuya-bridge owns the connection; address, id and local key in
+  # instance/tuya-devices.yaml. Needs an issuer secret in instance/control_secrets.yaml like other node: server
+  # devices. `presets` = the level buttons, `slider` adds any level in between.
+  light_h_office:
+    node: server
+    area: h_office
+    device_type: tuya_dimmer
+    function: illuminate
+    manual: true
+    traits:
+      switchable: {label: Light, now_metric: light_on}
+      ranged: {min: 1, max: 100, unit: "%", label: Brightness, now_metric: brightness_pct, presets: [10, 25, 50, 75, 100], slider: true}

@@ -23,6 +23,7 @@ FUNCTIONS: dict[str, tuple[str, ...]] = {
     "switch_power": ("switchable",),                # a plug: switches/meters another appliance's power
     "indicate": ("indicator",),                     # a light or display that signals state (host LED)
     "lock": ("lockable",),                          # locks/unlocks a door
+    "illuminate": ("switchable", "ranged"),         # lights a room (a dimmer or light switch)
     "shade": ("positionable",),                     # positions a window shade/blind
 }
 

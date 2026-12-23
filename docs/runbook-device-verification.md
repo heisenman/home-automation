@@ -432,3 +432,16 @@ timeout 8 mosquitto_sub -h 192.168.1.200 -t e1004-bench/sensor/i2c_devices/state
 - **SHT40 runs hot** on the bench (~29.7 °C while fast-charging), so don't read it as the room temperature.
 - **Key-mapping checks:** press one key at a time, with the person naming each key. A batch "left to right"
   sequence was misread once.
+
+## Entry 8 — The H office dimmer (`light_h_office`) is controlled locally from ha-2
+
+**Claim:** ha-2 reads and controls the Lotus/Tuya dimmer over the air-gap, with no internet ([ADR-0044](adr/ADR-0044-tuya-lan-dimmer.md)).
+
+**Check (on ha-2, from `~/home_automation`):**
+1. `systemctl is-active ha-tuya-bridge`; its journal says `connected` with no later warning.
+2. `mosquitto_sub -h localhost -t 'home/h_office/light_h_office/state' -C 1`: `ts` is under ~2 minutes old.
+3. Press the wall button: a new message arrives within a couple of seconds with the right `light_on`.
+4. From the PWA, set 25 % and then Off: the light follows and neither command reports no-ack.
+
+**Gotchas:** `python -m server.ingest.tuya_bridge --once` reads the device directly; stop the service first, as the
+device allows few connections. "cannot decrypt" or no reply after a re-pair = the old local key.

@@ -76,6 +76,8 @@ something cross-cutting a future agent would otherwise rebuild.
   `server/ingest/edge_discovery.py` (ADR-0036), ESPHome appliances classified by what they publish
   `server/ingest/esphome_discovery.py` (add a signature to `ABILITY_SIGNATURES`, not a new list). Adopting an
   ESPHome purifier = `server/esphome_intake.py` (append-and-verify registry writes; no auto-wired automation).
+- **Control a Tuya WiFi device locally (protocol 3.3)** → `server/control/tuya_lan.py` (client, no pip package) +
+  `server/ingest/tuya_bridge.py` (owns the one connection); keys via `tools/tuya_key_fetch.py` (ADR-0044).
 - **Restart the command plane after a registry write, from an API request** → `admin_job` op
   `restart_control` (detached; ha-api can't restart itself in-request; holds `.maintenance-fit`).
 - **Panel/edge tooling** → `tools/` (edge_ota/sign, node_bringup, enroll_node, the `agents/coord.py` board);

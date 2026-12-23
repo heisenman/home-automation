@@ -1,0 +1,10 @@
+# Tuya LAN devices (ADR-0044). Copy to instance/tuya-devices.yaml (gitignored), chmod 600: `key` is a SECRET and
+# `id` is private. The device_id must match a `device_type: tuya_dimmer` entry in instance/control.yaml.
+# Re-pairing the device in the Smart Life app REPLACES the key: fetch it again (tools/tuya_key_fetch.py), update
+# this file and restart ha-tuya-bridge. Give the device a static lease so `host` doesn't move.
+devices:
+  light_h_office:
+    host: 192.168.1.0        # its air-gap address
+    id: CHANGE_ME
+    key: CHANGE_ME           # 16 characters
+    version: "3.3"           # the only protocol supported

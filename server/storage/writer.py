@@ -78,6 +78,9 @@ _UNITS: dict[str, str] = {
     "fan_speed": "",
     "filter_low": "",
     "led_on": "",
+    # Light dimmer (Tuya LAN via tuya_bridge, ADR-0044)
+    "light_on": "",
+    "brightness_pct": "%",
 }
 
 

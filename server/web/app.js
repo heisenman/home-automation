@@ -674,7 +674,11 @@ function ManualControl({ vm, isAdmin, onChange, onNeedAdmin }) {
               <button class="btn sm ${rgNow === o.value ? "primary" : ""}" disabled=${busy === "ranged"}
                 title=${o.value} onClick=${() => cmd(rgCtl, o.value, "ranged")}>${o.label}</button>`)}
           </div>
-          ${rgNow != null && html`<span class="note">now: ${rgNow}</span>`}
+          ${rgCtl.slider && html`
+            <input type="range" min=${rgCtl.slider.min} max=${rgCtl.slider.max} value=${rgNow ?? rgCtl.slider.min}
+              aria-label=${rgCtl.label} disabled=${busy === "ranged"}
+              onChange=${(e) => cmd(rgCtl, Number(e.target.value), "ranged")} />`}
+          ${rgNow != null && html`<span class="note">now: ${rgNow}${rgCtl.unit || ""}</span>`}
         </div>`}
       ${modeCtl && html`
         <div class="field"><label>${modeCtl.label}</label>
@@ -1217,6 +1221,7 @@ const GRAPHABLE = [
   { key: "tvoc", unit: "ppb", color: "#a3e635", label: "TVOC" },
   { key: "gas_ohm", unit: "Ω", color: "#2dd4bf", label: "Gas resistance" },
   { key: "power_w", unit: "W", color: "#f59e0b", label: "Power" },
+  { key: "brightness_pct", unit: "%", color: "#fde047", label: "Brightness" },
   { key: "energy_today_kwh", unit: "kWh", color: "#eab308", label: "Energy today" },
   { key: "supply_cfm", unit: "CFM", color: "#38bdf8", label: "Supply airflow" },    // ERV (hvac_c6, ADR-0041)
   { key: "exhaust_cfm", unit: "CFM", color: "#818cf8", label: "Exhaust airflow" },
@@ -1249,6 +1254,7 @@ function SensorVals({ m, unit, aq }) {
     ${m.power_w != null && html`<span class="sv"><b>${Math.round(m.power_w)}</b>W</span>`}
     ${m.energy_today_kwh != null && html`<span class="sv"><b>${round1(m.energy_today_kwh)}</b>kWh today</span>`}
     ${m.relay_on != null && html`<span class="sv"><b>${m.relay_on ? "on" : "off"}</b> plug</span>`}
+    ${m.light_on != null && html`<span class="sv"><b>${!m.light_on ? "off" : m.brightness_pct != null ? Math.round(m.brightness_pct) + "%" : "on"}</b> light</span>`}
     ${m.fan_speed != null && html`<span class="sv"><b>${m.fan_on === 0 ? "off" : m.fan_speed}</b> fan</span>`}
     ${m.filter_life_pct != null && html`<span class="sv"><b>${Math.round(m.filter_life_pct)}</b>% filter${m.filter_low ? " ⚠️" : ""}</span>`}
   </div>`;
@@ -1894,7 +1900,7 @@ const KNOWN_TRAITS = ["switchable", "ranged", "setpoint", "lockable", "positiona
 const ACTUATOR_FUNCTIONS = [["dehumidify", "Dehumidifier"], ["purify_air", "Air purifier"], ["ventilate", "Ventilator (ERV/HRV)"],
   ["condition_temperature", "Heating/cooling (thermostat)"], ["circulate_air", "Air circulation (blower, fan)"],
   ["switch_power", "Power switch (plug)"], ["indicate", "Indicator (LED, display)"], ["lock", "Lock"],
-  ["shade", "Window shade"]];
+  ["illuminate", "Light (switch, dimmer)"], ["shade", "Window shade"]];
 // Sensor device_types offered in the Add-sensor dropdown (BLE-heard first, then edge/I2C). "Other…"
 // reveals a free-text box so a brand-new model is still addable. Keep in step with the registry.
 const SENSOR_TYPES = [

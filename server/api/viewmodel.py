@@ -75,6 +75,7 @@ METRIC_CATALOG: dict[str, dict] = {
     "tvoc":          {"label": "TVOC",        "unit": "ppb",   "color": "#a3e635", "precision": 0, "graph": True},
     "gas_ohm":       {"label": "Gas resistance", "unit": "Ω",  "color": "#2dd4bf", "precision": 0, "graph": True},
     "power_w":       {"label": "Power",       "unit": "W",     "color": "#f59e0b", "precision": 0, "graph": True},
+    "brightness_pct": {"label": "Brightness",  "unit": "%",     "color": "#fde047", "precision": 0, "graph": True},
     "energy_today_kwh": {"label": "Energy today", "unit": "kWh", "color": "#eab308", "precision": 2, "graph": True},
     # ERV (Broan over RS-485, hvac_c6 — ADR-0041). power_w above is shared with the energy meters.
     "supply_cfm":    {"label": "Supply airflow",  "unit": "CFM", "color": "#38bdf8", "precision": 0, "graph": True},
@@ -493,7 +494,7 @@ _ROOM_FIXED_METRICS = ("temperature_c", "humidity_pct", "dewpoint_c")
 _ROOM_NOTABLE_SKIP = set(_ROOM_FIXED_METRICS) | {
     "battery_pct", "aqi", "gas_ohm", "voc_raw",                       # battery + air-quality internals (Air col)
     "fan_on", "fan_speed", "filter_life_pct", "filter_low", "cadr",   # actuator state (no actuators, per Hugh)
-    "target_humidity_pct", "mode", "running", "led_on",
+    "target_humidity_pct", "mode", "running", "led_on", "light_on", "brightness_pct",
 }
 
 
@@ -610,6 +611,9 @@ def actuator_map_state(display_vm: dict) -> dict:
     running = bool(display_vm.get("running"))
     if act.get("target_pct") is not None:
         status = f"{round(act['target_pct'])}%"
+    elif act.get("level") is not None:                    # a dimmer: its own on/off report, "48%" while lit
+        running = bool(act.get("switch_on"))
+        status = f"{act['level']}{(traits.get('ranged') or {}).get('unit') or ''}" if running else ""
     elif act.get("fan_speed") is not None:
         speed = round(act["fan_speed"])
         rcfg = traits.get("ranged")
@@ -729,7 +733,12 @@ _CMD_PATH = "/devices/{id}/command"
 
 
 def _ranged_options(cfg: dict) -> list[dict]:
-    """Enumerate a ranged trait's levels → [{value,label}], identical to app.js range()/steps()."""
+    """Enumerate a ranged trait's levels → [{value,label}], identical to app.js range()/steps(). `presets`
+    (a dimmer: 100 levels are too many buttons) lists the ones to offer, labelled with `unit`."""
+    if cfg.get("presets"):
+        lo, hi = int(cfg.get("min", 0)), int(cfg.get("max", 100))
+        return [{"value": int(v), "label": f"{int(v)}{cfg.get('unit') or ''}"} for v in cfg["presets"]
+                if lo <= int(v) <= hi]
     lo, hi = int(cfg.get("min", 0)), int(cfg.get("max", 100))
     step = cfg.get("step")
     vals = list(range(lo, hi + 1, int(step))) if step else list(range(lo, hi + 1))   # inclusive of hi
@@ -953,6 +962,11 @@ def trait_now_values(latest, traits_cfg: dict | None) -> dict:
         out["mode"] = int(v[0])
     if sc.get("now_metric") and (v := latest(sc["now_metric"])) is not None:
         out["switch_on"] = bool(v[0])
+    rc = tc.get("ranged") or {}
+    if rc.get("now_metric") and (v := latest(rc["now_metric"])) is not None:
+        out["level"] = round(v[0])
+        if out.get("switch_on") is not None:
+            out["active"] = out["switch_on"]
     for k, ch in (sp.get("channels") or {}).items():
         m = (ch or {}).get("now_metric")
         if m and (v := latest(m)) is not None:
@@ -977,6 +991,8 @@ def manual_state_label(traits_cfg: dict | None, actuator: dict) -> str | None:
         head = (sc.get("on_label") or "On") if actuator["switch_on"] else (sc.get("off_label") or "Off")
     if head is None:
         return None
+    if actuator.get("switch_on") and actuator.get("level") is not None:
+        return f"{head} · {actuator['level']}{(tc.get('ranged') or {}).get('unit') or ''}"
     return f"{head} · {actuator['activity']}" if actuator.get("activity") else head
 
 
@@ -1102,11 +1118,16 @@ def build_controls(traits_cfg: dict | None, manual: bool = False, power_mode: st
         controls.append(c)
     if "ranged" in tc:
         cfg = tc.get("ranged") or {}
-        controls.append({
+        c = {
             "kind": "ranged", "trait": "ranged", "label": cfg.get("label") or "Fan speed", "admin": True,
-            "options": _ranged_options(cfg), "now_key": "fan_speed",
+            "options": _ranged_options(cfg), "now_key": "level" if cfg.get("now_metric") else "fan_speed",
             "action": {"method": "POST", "path": _CMD_PATH, "trait": "ranged", "action": "set",
-                       "arg_key": "level"}})
+                       "arg_key": "level"}}
+        if cfg.get("slider"):                              # any level, alongside the preset buttons
+            c["slider"] = {"min": int(cfg.get("min", 0)), "max": int(cfg.get("max", 100))}
+        if cfg.get("unit"):
+            c["unit"] = cfg["unit"]
+        controls.append(c)
     if "mode" in tc:
         cfg = tc.get("mode") or {}
         controls.append({

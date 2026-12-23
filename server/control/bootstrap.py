@@ -20,6 +20,7 @@ from server.control.policy import PolicyStore
 from server.control.registry import (check_secrets_present, load_control_registry, load_secrets,
                                       secrets_from_lut)
 from server.control.secret_store import load_lut
+from server.control.tuya_driver import TuyaTransport, tuya_devices_of
 from server.control.venstar_driver import VenstarTransport, client_from_env, mqtt_state_publisher, venstar_devices_of
 
 log = logging.getLogger("ha.control.bootstrap")
@@ -100,6 +101,11 @@ def build_issuer(master: str, *, control_registry: Path, node_secrets_lut: Path,
         vt = VenstarTransport(venstar_devices, vclient, units, areas={d: registry[d].area for d in venstar_devices},
                               publish=mqtt_state_publisher(broker, port))
         overrides.update({d: vt for d in venstar_devices})
+    # Tuya LAN dimmers (ADR-0044): commands go through ha-tuya-bridge, which owns the device's one connection.
+    tuya_devices = tuya_devices_of(registry)
+    if tuya_devices:
+        yt = TuyaTransport(tuya_devices, broker=broker, port=port)
+        overrides.update({d: yt for d in tuya_devices})
     # host indicator LEDs: device_id host_* -> HostLedTransport (runs tools/host-leds.sh locally via sudo).
     host_led_ids = [d for d in registry if d.startswith("host_")]
     if host_led_ids:

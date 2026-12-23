@@ -70,6 +70,12 @@ config host
 	option ip '192.168.1.118'
 	option mac '__VENSTAR_MAC__'
 
+# Lotus dimmer, H office (ADR-0044) - ha-2's ha-tuya-bridge connects to this address
+config host
+	option name 'light-h-office'
+	option ip '192.168.1.112'
+	option mac '__LIGHT_H_OFFICE_MAC__'
+
 # ha-vip.lan -> .200 (resolve only; the address floats via VRRP). Also add to /etc/hosts:
 #   192.168.1.200  ha-vip ha-vip.lan
 # Edge nodes get static leases here (.150–.199) once their MACs are filled in, OFF wifi-isolation.
