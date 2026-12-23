@@ -51,7 +51,7 @@ re-check: [runbook Entry 7](runbook-device-verification.md).
   lambdas; E1001 OTA'd 2026-12-20 with the boot-gate + /house fixes (done); photo frame DONE (see above)
   register/rename once placed (gated).
 
-## 🔴 2026-11-23 — air-gap standby falsely promotes and fences ha-2's controller (root cause open)
+## 🔴 2026-11-23 — air-gap standby falsely promotes and fences ha-2's controller (FIX LIVE 2026-12-23, watching)
 
 - **Symptom:** .210's air-gap keepalived instance (`HA_DICTATOR_AIRGAP`, wlp2s0, priority 100) misses > 3.6 s of
   ha-2's VRRP adverts, enters MASTER for under a second, and `notify.sh` fences ha-2 (`systemctl stop
@@ -90,6 +90,15 @@ re-check: [runbook Entry 7](runbook-device-verification.md).
 - **Candidate fix for Hugh (not applied):** give the air-gap VRRP instance `unicast_peer` adverts, which 802.11
   ACKs and retries. That addresses all three mechanisms (power save, burst contention, no multicast retry). Keep the
   A/B running a few more days first for the promotion rate.
+- **2026-12-23: it came back, and the fix is live.** A .210 reboot (12-23 03:38 UTC) had power save back ON; 8 false
+  promotions 07:31-15:43 UTC (also 7 on 11-29, 3 on 12-17; none while power save was off 11-24 -> 11-26). Hugh approved:
+  (1) `airgap-bridge-up.sh` turns power save off at every start (verified across a bridge restart); (2) unicast
+  adverts both ways (`failover/README.md`), verified arriving 1/s at .210 as unicast. Not proven which mechanism caused
+  today's. Backups: `/etc/keepalived/keepalived.conf.bak-unicast-*` on both boxes.
+- **Open:** capture `diag-vrrp-advert-watch` runs again since 15:51:35 UTC: expect ~0 gaps and 0 promotions over a week.
+  Live failover drill (`failover-drill.sh --run --airgap`) not run since the change; needs Hugh's OK + a window.
+  `ha-api` on ha-2 hung on stop for 90 s when the keepalived reload restarted it (SIGKILL). .210's standby controller
+  can't drive the Midea: `venv/bin/midea-beautiful-air-cli` is missing in `~/ha-airgap-standby`.
 
 ## ✅ 2026-12-06 — H bed: replace `hbed_c6` (BME680) with the spare SGP41 `sgp41_stdby1` (Hugh)
 

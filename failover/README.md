@@ -74,8 +74,11 @@ promoted and fenced ha-2. The pair (VRID 61) therefore uses unicast adverts: `UN
 two-leg `/etc/keepalived/keepalived.conf` (`unicast_src_ip 192.168.1.245`, `unicast_peer { 192.168.1.210 }`).
 - **Both sides must match.** keepalived drops adverts of the other kind, so changing one side alone CAUSES a false
   promotion. Order: remove .210's `HA_DICTATOR_AIRGAP` block + reload; change ha-2 + reload; re-add .210's block + reload.
-- **Re-check:** on .210, `sudo tcpdump -ni wlp2s0 -c5 ip proto 112` shows `192.168.1.210 > 192.168.1.245` once a
-  second (not `> 224.0.0.18`); `/sbin/iw dev wlp2s0 get power_save` says off (set by `airgap-bridge-up.sh`).
+- **Reloading keepalived on ha-2 is not free:** it re-elects itself (~3 s), so `notify.sh` restarts ha-controller,
+  ha-edge-mapper and ha-api, and ha-api can hang on stop until systemd kills it at 90 s (seen 2026-12-23). While it
+  hangs ha-2 can drop to priority 90, below .210, so wait for `:8123/health` before .210 rejoins.
+- **Re-check:** on .210, run `tools/vrrp_advert_watch.py` (see its docstring): it logs every advert gap > 1.5 s, and
+  adverts should count under `uni`. `/sbin/iw dev wlp2s0 get power_save` says off (set by `airgap-bridge-up.sh`).
 
 ## Warm-standby state sync (needed regardless of trigger mode)
 `.245`'s standby must be current to take over well. A timer on `.245` pulls from 210 over **SSH (not git —
