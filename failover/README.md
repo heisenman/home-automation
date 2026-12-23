@@ -67,6 +67,16 @@ Belt-and-suspenders (defends the partition case): the controller's actuation pat
 to issue a Midea command unless it confirms it holds the VIP locally (`ip addr | grep 192.168.0.200`).
 → even if keepalived misbehaves, a non-VIP controller won't actuate. *(Phase 2 enhancement — see below.)*
 
+## Unicast adverts on the air-gap pair (2026-12-23)
+.210's air-gap leg is WiFi. 802.11 retries unicast but never multicast, so multicast adverts got lost and .210 falsely
+promoted and fenced ha-2. The pair (VRID 61) therefore uses unicast adverts: `UNICAST_SRC`/`UNICAST_PEER` in ha-2's
+`cluster.env` (rendered by `deploy.sh`; preview with `deploy.sh --render`), and the same lines by hand in .210's
+two-leg `/etc/keepalived/keepalived.conf` (`unicast_src_ip 192.168.1.245`, `unicast_peer { 192.168.1.210 }`).
+- **Both sides must match.** keepalived drops adverts of the other kind, so changing one side alone CAUSES a false
+  promotion. Order: remove .210's `HA_DICTATOR_AIRGAP` block + reload; change ha-2 + reload; re-add .210's block + reload.
+- **Re-check:** on .210, `sudo tcpdump -ni wlp2s0 -c5 ip proto 112` shows `192.168.1.210 > 192.168.1.245` once a
+  second (not `> 224.0.0.18`); `/sbin/iw dev wlp2s0 get power_save` says off (set by `airgap-bridge-up.sh`).
+
 ## Warm-standby state sync (needed regardless of trigger mode)
 `.245`'s standby must be current to take over well. A timer on `.245` pulls from 210 over **SSH (not git —
 these are secrets)** every ~30 min:

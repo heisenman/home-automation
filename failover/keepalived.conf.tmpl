@@ -1,5 +1,5 @@
 # keepalived VRRP for the HA dictator — rendered per box by deploy.sh.
-# Placeholders @STATE@ / @PRIORITY@ / @IFACE@ / @VIP@ / @CIDR@ / @VRID@ are filled from instance/cluster.env.
+# Placeholders @STATE@ / @PRIORITY@ / @IFACE@ / @VIP@ / @CIDR@ / @VRID@ / @UNICAST_*@ are filled from instance/cluster.env.
 # One floating VIP = the dictator address; whoever holds it runs ha-controller (notify.sh).
 #
 # Per-CLUSTER (so two independent clusters can coexist — e.g. the household net and the air-gap net):
@@ -32,6 +32,14 @@ vrrp_instance HA_DICTATOR {
     priority @PRIORITY@
     advert_int 1
     preempt_delay 30           # on the primary's return, wait 30s stable before reclaiming (anti-flap / debounce)
+    # @UNICAST_BEGIN@ (deploy.sh drops this block when UNICAST_SRC/UNICAST_PEER are unset -> multicast)
+    # Unicast adverts: 802.11 ACKs + retries unicast but never multicast, so a WiFi leg loses multicast adverts
+    # and falsely promotes. BOTH peers must match: keepalived drops adverts of the other kind.
+    unicast_src_ip @UNICAST_SRC@
+    unicast_peer {
+        @UNICAST_PEER@
+    }
+    # @UNICAST_END@
 
     virtual_ipaddress {
         @VIP@/@CIDR@

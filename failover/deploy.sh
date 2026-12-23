@@ -26,6 +26,15 @@ esac
 # WRONG interface for the air-gap cluster. Otherwise auto-detect the default-route interface.
 IFACE="${IFACE:-$(ip route show default 2>/dev/null | awk '/default/{print $5; exit}')}"
 [ -n "$IFACE" ] || { echo "ERROR: could not resolve IFACE (set it in instance/cluster.env)"; exit 1; }
+# Unicast adverts (both or neither; the peer box must be set to match). Unset -> multicast, as before.
+: "${UNICAST_SRC:=}"; : "${UNICAST_PEER:=}"
+if [ -n "$UNICAST_SRC" ] && [ -n "$UNICAST_PEER" ]; then UNICAST_SED=(-e '/@UNICAST_BEGIN@/d' -e '/@UNICAST_END@/d')
+elif [ -z "$UNICAST_SRC$UNICAST_PEER" ]; then UNICAST_SED=(-e '/@UNICAST_BEGIN@/,/@UNICAST_END@/d')
+else echo "ERROR: set both UNICAST_SRC and UNICAST_PEER in instance/cluster.env, or neither"; exit 1; fi
+render(){ sed "${UNICAST_SED[@]}" -e "s/@STATE@/$STATE/" -e "s/@PRIORITY@/$PRIORITY/" -e "s#@IFACE@#$IFACE#" \
+    -e "s#@VIP@#$VIP#" -e "s/@VRID@/$VRID/" -e "s/@CIDR@/$CIDR/" \
+    -e "s/@UNICAST_SRC@/$UNICAST_SRC/" -e "s/@UNICAST_PEER@/$UNICAST_PEER/" "$REPO/failover/keepalived.conf.tmpl"; }
+if [ "${1:-}" = --render ]; then render; exit 0; fi     # print the config only; changes nothing
 echo "==> role=$ROLE state=$STATE priority=$PRIORITY iface=$IFACE vip=$VIP/$CIDR vrid=$VRID net=${NET_NAME:-household}"
 
 chmod +x "$REPO"/failover/*.sh
@@ -52,9 +61,7 @@ if [ -f /etc/keepalived/keepalived.conf ] && [ "${HA_FORCE_KEEPALIVED_CONF:-0}" 
   fi
 fi
 
-sed -e "s/@STATE@/$STATE/" -e "s/@PRIORITY@/$PRIORITY/" -e "s#@IFACE@#$IFACE#" \
-    -e "s#@VIP@#$VIP#" -e "s/@VRID@/$VRID/" -e "s/@CIDR@/$CIDR/" \
-    "$REPO/failover/keepalived.conf.tmpl" | sudo tee /etc/keepalived/keepalived.conf >/dev/null
+render | sudo tee /etc/keepalived/keepalived.conf >/dev/null
 echo "    wrote /etc/keepalived/keepalived.conf"
 
 # ha-controller unit must EXIST so notify.sh can start it on takeover. Install (disabled on standby).
