@@ -41,6 +41,10 @@ class E1004Photos : public Component, public AsyncWebHandler {
   std::string current();              // "" if none
   void next();
   void prev();
+  // Select a photo by name (restored at boot); remembered if the card is not mounted yet, applied at the next scan.
+  void select(const std::string &name);
+  // No HTTP request in the last 5 s and no card job pending: safe to deep-sleep.
+  bool idle() const { return this->job_ == Job::NONE && millis() - this->last_http_ms_ > 5000; }
   // A POST /photos/show request (httpd side) selected a photo; the YAML polls this to switch to the photo page.
   bool take_show_request() { bool r = this->show_req_; this->show_req_ = false; return r; }
   // Draw the current photo full-screen. Returns false (and draws nothing) if there is none / it can't be read.
@@ -75,6 +79,8 @@ class E1004Photos : public Component, public AsyncWebHandler {
   std::vector<std::string> names_;     // sorted *.bmp basenames (without extension)
   size_t cur_{0};
   volatile bool show_req_{false};
+  std::string preferred_;
+  volatile uint32_t last_http_ms_{0};
 
   // one job at a time (httpd is single-threaded)
   volatile Job job_{Job::NONE};        // set by httpd, cleared by loop()

@@ -1,7 +1,8 @@
 # Shared reTerminal E-series ePaper package (deep-sleep wake cycle + OTA escape hatch + runtime sleep controls). Included via `packages:` by
 # e1001/e1001.yaml and e1004/e1004.yaml. Split VERBATIM from e1001.yaml (2026-12-19).
 # Requires substitutions: sleep_default, sleep_dur_default_s, grace_default_s.
-# Requires ids: btn_green/btn_right/btn_left (device buttons on GPIO3/4/5), fetch_spec (rooms.yaml).
+# Requires ids: btn_green/btn_right/btn_left (device buttons on GPIO3/4/5), fetch_spec (rooms.yaml), and a device-owned
+# script wake_cycle (what a battery wake does).
 
 esphome:
   on_boot:
@@ -21,19 +22,13 @@ esphome:
             else:
               - lambda: 'ESP_LOGI("ota", "no button held at boot -> normal wake (Step 2: would deep-sleep).");'
               - binary_sensor.template.publish: { id: ota_hold, state: false }
-        # P4e Step 2 — battery-mode wake cycle. Same automation as the button check above (sequential, no race):
-        # only sleeps if enabled AND no button held. In DEV (sleep_enable=false) this whole branch is skipped.
+        # P4e Step 2 — battery-mode wake cycle: DEVICE-OWNED (script wake_cycle). The E1001 fetches, waits the grace
+        # and sleeps; the E1004's battery mode (e1004_battery.yaml) runs its own governor and leaves this empty.
         - if:
             condition:
               lambda: 'return id(g_sleep_enable) && !id(g_stay_awake);'
             then:
-              - button.press: fetch_spec         # wake -> fetch fresh spec + alerts (fetch_spec redraws the ePaper)
-              - delay: !lambda 'return (uint32_t) id(g_awake_grace_s) * 1000;'  # runtime awake window (s->ms)
-              - lambda: 'ESP_LOGW("sleep", "wake cycle done -> deep-sleep for %ds", id(g_sleep_dur_s));'
-              - deep_sleep.allow: ds             # clear the boot-time prevent, then enter timer sleep
-              - deep_sleep.enter:
-                  id: ds
-                  sleep_duration: !lambda 'return (uint32_t) id(g_sleep_dur_s) * 1000;'  # runtime cadence (s->ms)
+              - script.execute: wake_cycle
 
 deep_sleep:                          # P4e Step 2: timer + button wake. Prevented at boot (pri 900); entered
   id: ds                             # explicitly at the end of the wake cycle, only when g_sleep_enable.

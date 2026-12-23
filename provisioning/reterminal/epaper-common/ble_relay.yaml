@@ -4,6 +4,7 @@
 
 # --- Edge-node Stage 2: BLE coverage (SwitchBot meter relay), wall-power-gated (components/switchbot_ble) ---
 esp32_ble_tracker:
+  id: ble_tracker
   scan_parameters:
     active: false                    # passive: SwitchBot meters advertise; lighter + coexists with WiFi
     interval: 320ms
@@ -12,3 +13,35 @@ esp32_ble_tracker:
 switchbot_ble:
   id: sb_relay
   node: ${edge_node}                 # decodes SwitchBot adverts -> home/edge/${edge_node}/<mac>/adv
+
+# BLE Scan (2026-12-23): the radio scans only when enabled AND on wall power. Before, unplugging stopped the RELAY
+# but the scanner kept running off the battery. e<panel>/switch/ble_scan/command ON|OFF (persisted).
+globals:
+  - id: g_ble_en
+    type: bool
+    restore_value: true
+    initial_value: 'true'
+  - id: g_ble_scanning               # the tracker starts scanning on its own at boot
+    type: bool
+    restore_value: false
+    initial_value: 'true'
+
+switch:
+  - platform: template
+    name: "BLE Scan"
+    restore_mode: DISABLED           # the persisted global is the truth; default restore would run turn_off at boot
+    lambda: 'return id(g_ble_en);'
+    turn_on_action:
+      - lambda: 'id(g_ble_en) = true;'
+    turn_off_action:
+      - lambda: 'id(g_ble_en) = false;'
+
+interval:
+  - interval: 5s
+    then:
+      - lambda: |-
+          const bool want = id(g_ble_en) && id(charger)->power_good();
+          if (want == id(g_ble_scanning)) return;
+          if (want) id(ble_tracker)->start_scan(); else id(ble_tracker)->stop_scan();
+          id(g_ble_scanning) = want;
+          ESP_LOGI("ble", "BLE scan %s", want ? "ON (wall power)" : "OFF");

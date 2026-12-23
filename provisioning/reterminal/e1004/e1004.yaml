@@ -28,7 +28,7 @@ substitutions:
   edge_node: "e1004-bench"
   ntp_server: "192.168.1.210"
   timezone: "America/Los_Angeles"
-  sleep_default: "false"            # USB wall power (Hugh 2026-12-19): never sleep by default
+  sleep_default: "true"             # battery mode (2026-12-23): sleep ON BATTERY only; always awake on USB (e1004_battery.yaml)
   sleep_dur_default_s: "900"
   grace_default_s: "25"
   # Battery profile: E1004 cell (5000mAh) is UNCHARACTERIZED. Provisional baked default = the E1001 v1 curve
@@ -62,12 +62,17 @@ packages:                            # shared E-series modules (provisioning/ret
   rooms: !include ../epaper-common/rooms.yaml
   sht40: !include ../epaper-common/sht40.yaml
   house_map: !include ../epaper-common/house_map.yaml
+  battery: !include e1004_battery.yaml   # battery mode + power toggles (docs/design/e1004-power.md)
 
 
 esphome:
   includes:
     - e1004_render.h                 # scanline polygon fill + map fit + text-fit helpers (pure drawing math)
     - e1004_keys.h                   # key log (every edge + click, footer "last key") + ignore-while-refreshing gate
+  on_boot:
+    - priority: 100                  # the photo on show before the restart / sleep (photos mounted in setup at 250)
+      then:
+        - lambda: 'if (!id(g_photo_cur).empty()) id(photos).select(id(g_photo_cur));'
 
 psram:                               # OPI PSRAM is REQUIRED: the 1200x1600 4bpp framebuffer is ~960KB
   mode: octal
@@ -118,6 +123,13 @@ globals:
     type: bool
     restore_value: false
     initial_value: 'false'
+  - id: g_boot_done                  # the boot frame has been decided (drawn, or skipped: glass already shows it)
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+  - id: g_photo_cur                  # the photo on show, so a restart / deep-sleep wake keeps it (was: first photo)
+    type: std::string
+    restore_value: true
   - id: g_force_draw                 # key press: draw on the next tick regardless of the gap (cleared by the render)
     type: bool
     restore_value: false
@@ -181,13 +193,20 @@ script:
           bool busy = e1004::refresh_in_flight(id(g_last_draw_ms));   // a ~31s refresh in flight
           bool has_data = !id(g_room_name).empty() || id(g_map_ok);
           bool changed = id(g_sig_now) != id(g_sig_drawn);
-          bool gap_ok = now - id(g_last_draw_ms) >= (uint32_t) id(g_redraw_gap_s) * 1000;
+          bool gap_ok = id(g_last_draw_ms) == 0 || now - id(g_last_draw_ms) >= (uint32_t) id(g_redraw_gap_s) * 1000;
           const char *why = nullptr;
-          if (id(g_last_draw_ms) == 0) {
+          if (!id(g_boot_done)) {
             // BOOT PIPELINE: exactly one first draw, once everything it shows is in (Hugh 2026-12-21: slower is fine).
             // Photo: card mounted. Map/rooms: a full fetch incl. the map. Timeouts so a fault still shows something.
             const bool ready = id(g_view) == 2 ? (id(photos).mounted() || now > 60000) : (id(g_fetched) || now > 120000);
             if (!ready) return;
+            // A deep-sleep wake whose page is unchanged: the glass already holds it (e1004_power.h) -> no refresh.
+            if (!id(g_force_draw) && e1004::woke_from_sleep() && e1004::glass_already_shows(id(g_sig_now), id(g_alert_sig_now))) {
+              id(g_sig_drawn) = id(g_sig_now); id(g_alert_sig_drawn) = id(g_alert_sig_now);
+              id(g_drawn_has_data) = has_data; id(g_boot_done) = true;
+              ESP_LOGI("redraw", "boot: the glass already shows page %d -> no refresh", id(g_view) + 1);
+              return;
+            }
             why = "boot";
           } else if (id(g_force_draw)) why = "requested";
           else if (id(g_view) != 2 && has_data && !id(g_drawn_has_data)) why = "first data";
@@ -201,6 +220,19 @@ script:
           if (busy) { ESP_LOGD("redraw", "want redraw (%s) but a refresh is in flight; retry next tick", why); return; }
           ESP_LOGI("redraw", "redraw: %s -> page %d", why, id(g_view) + 1);
           id(epaper).update();
+  - id: photo_daily                  # the once-a-day photo change (interval + the battery-mode governor call this)
+    mode: single
+    then:
+      - lambda: |-
+          if (id(g_view) != 2 || id(photos).count() < 2 || id(g_pp_dark) || id(g_pp_charge_me)) return;
+          auto t = id(sntp_time).now();
+          if (!t.is_valid() || t.hour != id(g_photo_hour)) return;          // no clock -> never change by itself
+          const int day = t.year * 1000 + t.day_of_year;
+          if (day == id(g_photo_last_day)) return;                         // already changed today
+          id(g_photo_last_day) = day;
+          id(photos).next(); id(g_force_draw) = true;
+          ESP_LOGI("photo", "daily change (%02d:%02d) -> %s", t.hour, t.minute, id(photos).current().c_str());
+      - script.execute: maybe_redraw
   - id: data_ready                   # rooms.yaml hook (after /panel/rooms + /house + /alerts): pull the map too, decide
     mode: single
     then:
@@ -208,6 +240,9 @@ script:
       - script.wait: fetch_map
       - lambda: 'if (id(g_map_ok) && !id(g_room_name).empty()) id(g_fetched) = true;'
       - script.execute: maybe_redraw
+  - id: wake_cycle                   # sleep.yaml hook: empty here -- battery mode's governor (e1004_battery.yaml) decides
+    then:
+      - logger.log: { level: DEBUG, tag: battery, format: "wake cycle -> battery-mode governor" }
   - id: request_redraw               # power.yaml hook (boot / warn / recovery): the policy decides; the photo page has
     then:                            # nothing to show for a warning, so it does not flash
       - script.execute: maybe_redraw
@@ -230,20 +265,16 @@ interval:
             - script.execute: maybe_redraw
   - interval: 60s                    # photo page: advance to the next photo once a day, during Photo Change Hour (local)
     then:
+      - script.execute: photo_daily
+  - interval: 2s                     # remember the photo on show (persisted: survives restarts and deep sleep)
+    then:
       - lambda: |-
-          if (id(g_view) != 2 || id(photos).count() < 2 || id(g_pp_dark) || id(g_pp_charge_me)) return;
-          auto t = id(sntp_time).now();
-          if (!t.is_valid() || t.hour != id(g_photo_hour)) return;          // no clock -> never change by itself
-          const int day = t.year * 1000 + t.day_of_year;
-          if (day == id(g_photo_last_day)) return;                         // already changed today
-          id(g_photo_last_day) = day;
-          id(photos).next(); id(g_force_draw) = true;
-          ESP_LOGI("photo", "daily change (%02d:%02d) -> %s", t.hour, t.minute, id(photos).current().c_str());
-      - script.execute: maybe_redraw
+          std::string c = id(photos).current();
+          if (!c.empty() && c != id(g_photo_cur)) id(g_photo_cur) = c;
   - interval: 10s                    # retry pending draws (forced / alerts) even if a fetch is skipped (on battery)
     then:
       - if:
-          condition: { lambda: 'return id(g_last_draw_ms) == 0 || id(g_force_draw) || id(g_alert_sig_now) != id(g_alert_sig_drawn);' }
+          condition: { lambda: 'return !id(g_boot_done) || id(g_force_draw) || id(g_alert_sig_now) != id(g_alert_sig_drawn);' }
           then:
             - script.execute: maybe_redraw
 
@@ -299,7 +330,8 @@ display:
       // record what this frame shows (the policy compares against it); clears a pending forced draw
       id(g_sig_drawn) = id(g_sig_now); id(g_alert_sig_drawn) = id(g_alert_sig_now);
       id(g_drawn_has_data) = !id(g_room_name).empty() || id(g_map_ok);
-      id(g_force_draw) = false; id(g_last_draw_ms) = millis();
+      id(g_force_draw) = false; id(g_last_draw_ms) = millis(); id(g_boot_done) = true;
+      e1004::remember_drawn(id(g_sig_drawn), id(g_alert_sig_drawn));    // survives deep sleep (e1004_power.h)
       it.fill(WHITE);
       if (id(g_view) == 2 && !id(g_pp_charge_me)) {   // ── PAGE 3: photo, full screen ──
         if (id(photos).draw_current(it)) return;
@@ -311,6 +343,7 @@ display:
       }
       if (id(g_pp_charge_me)) {
         id(g_alert_sig_drawn) = "charge-me";           // whatever comes next differs -> it draws once power is back
+        e1004::remember_drawn(id(g_sig_drawn), id(g_alert_sig_drawn));
         it.print(W / 2, H / 2, id(font_title), RED, TextAlign::CENTER, "LOW BATTERY - CHARGE ME");
         it.print(W / 2, H / 2 + 80, id(font_label), BLACK, TextAlign::CENTER, "Plug in, then press any key");
         return;
@@ -452,7 +485,7 @@ binary_sensor:
     id: btn_green
     pin: { number: GPIO3, mode: { input: true }, inverted: true, allow_other_uses: true }   # ext 10K pull-up
     on_press:                        # instrumentation: every raw edge, with timing (e1004_keys.h)
-      - lambda: 'e1004::key_edge(0, true);'
+      - lambda: 'e1004::key_edge(0, true); id(g_awake_until_ms) = millis() + (uint32_t) id(g_key_window_s) * 1000;'
     on_release:
       - lambda: 'e1004::key_edge(0, false);'
     on_click:
@@ -469,7 +502,7 @@ binary_sensor:
     id: btn_right
     pin: { number: GPIO4, mode: { input: true }, inverted: true, allow_other_uses: true }
     on_press:                        # instrumentation: every raw edge, with timing (e1004_keys.h)
-      - lambda: 'e1004::key_edge(1, true);'
+      - lambda: 'e1004::key_edge(1, true); id(g_awake_until_ms) = millis() + (uint32_t) id(g_key_window_s) * 1000;'
     on_release:
       - lambda: 'e1004::key_edge(1, false);'
     on_click:
@@ -486,7 +519,7 @@ binary_sensor:
     id: btn_left
     pin: { number: GPIO5, mode: { input: true }, inverted: true, allow_other_uses: true }
     on_press:                        # instrumentation: every raw edge, with timing (e1004_keys.h)
-      - lambda: 'e1004::key_edge(2, true);'
+      - lambda: 'e1004::key_edge(2, true); id(g_awake_until_ms) = millis() + (uint32_t) id(g_key_window_s) * 1000;'
     on_release:
       - lambda: 'e1004::key_edge(2, false);'
     on_click:

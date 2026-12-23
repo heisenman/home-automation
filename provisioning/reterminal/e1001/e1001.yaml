@@ -71,6 +71,15 @@ script:
   - id: data_ready                   # rooms.yaml hook, run after each fetch: the E1001 always redraws (its behavior
     then:                            # before the split — the E1004 instead redraws only on visible change)
       - script.execute: request_redraw
+  - id: wake_cycle                   # sleep.yaml hook (Sleep Enable ON): fetch + redraw, awake grace, deep sleep
+    then:
+      - button.press: fetch_spec         # wake -> fetch fresh spec + alerts (fetch_spec redraws the ePaper)
+      - delay: !lambda 'return (uint32_t) id(g_awake_grace_s) * 1000;'  # runtime awake window (s->ms)
+      - lambda: 'ESP_LOGW("sleep", "wake cycle done -> deep-sleep for %ds", id(g_sleep_dur_s));'
+      - deep_sleep.allow: ds             # clear the boot-time prevent, then enter timer sleep
+      - deep_sleep.enter:
+          id: ds
+          sleep_duration: !lambda 'return (uint32_t) id(g_sleep_dur_s) * 1000;'  # runtime cadence (s->ms)
   - id: request_redraw               # power.yaml hook: draw, unless low battery holds the glass (dark / CHARGE ME)
     then:
       - if:

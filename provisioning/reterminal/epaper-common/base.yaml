@@ -15,6 +15,7 @@ esp32:
     type: esp-idf
 
 logger:
+  id: logger_id
   level: DEBUG                       # rides to MQTT ${device_name}/debug while we verify; drop to INFO later
   hardware_uart: UART0               # this board's console is UART0→CH340 (/dev/ttyUSB0); S3 default (USB-JTAG)
                                      # goes to GPIO19/20 which are repurposed as I2C0 here → silent. Force UART0.
@@ -45,6 +46,7 @@ safe_mode:
   reboot_timeout: 5min
 
 wifi:
+  id: wifi_id
   # autohome_airgap kept UN-HIDDEN (ESPHome can't join a hidden SSID — proven on the Levoit 2026-07-09;
   # scan/fast_connect/bssid-pin all failed. See memory intake-unhide-ssid). Dual-net: air-gap preferred +
   # household fallback for OTA resilience. Do NOT use fast_connect here.

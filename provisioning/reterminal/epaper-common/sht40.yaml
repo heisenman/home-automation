@@ -4,6 +4,7 @@
 
 sensor:
   - platform: sht4x
+    id: sht4x_comp
     i2c_id: bus_i2c0
     address: 0x44
     temperature:
@@ -29,3 +30,31 @@ sensor:
       name: "Humidity"
       id: sht_hum
     update_interval: 60s
+
+# Room Sensor (2026-12-23): read + publish the SHT40, or not. e<panel>/switch/room_sensor/command ON|OFF (persisted).
+globals:
+  - id: g_sht_en
+    type: bool
+    restore_value: true
+    initial_value: 'true'
+
+switch:
+  - platform: template
+    name: "Room Sensor"
+    restore_mode: DISABLED           # the persisted global is the truth; default restore would run turn_off at boot
+    lambda: 'return id(g_sht_en);'
+    turn_on_action:
+      - lambda: 'id(g_sht_en) = true;'
+      - component.resume: sht4x_comp
+    turn_off_action:
+      - lambda: 'id(g_sht_en) = false;'
+      - component.suspend: sht4x_comp
+
+esphome:
+  on_boot:
+    - priority: -10
+      then:
+        - if:
+            condition: { lambda: 'return !id(g_sht_en);' }
+            then:
+              - component.suspend: sht4x_comp

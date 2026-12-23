@@ -29,6 +29,10 @@ re-check: [runbook Entry 7](runbook-device-verification.md).
 - **✅ Low battery + single boot draw (2026-12-21):** CHARGE ME once, then dark + silent until powered; one draw per boot, after
   the card / full fetch is ready. Verified live with `Test PP Floor` (simulated cell; not yet a real drain). Shared `power.yaml` /
   `buzzer.yaml` changed: the E1001 builds with them but has NOT been flashed with them.
+- **🟡 Battery mode + power switches built (2026-12-23, [design/e1004-power.md](design/e1004-power.md)):** sleeps on battery,
+  BLE / WiFi power save / log level / room sensor switchable, photo persists. Simulated on USB only. NEXT: unplugged
+  measurement with `tools/e1004_battlog.sh` (recorder unit `e1004-battlog` on `.210`, transient: gone after a reboot),
+  then real currents with a USB power meter (Hugh getting one). Key-wake on battery not yet tried by hand.
 - **Next (when Hugh's ready):** panel placement + rename `e1004-bench` → `e1004-<area>` (update `HA_E1004_URL` if its IP
   changes); lower-priority items below.
 - **Open, lower priority:** coin cell unknown (don't open the case during dev); SHT40 reads ~29.7 °C (self-heat?);

@@ -404,6 +404,13 @@ same board under its old name; ignore it, or clear it with an empty retained pub
   `sensor/input_source/state` no_input, `status` offline. Plugging in does not wake it: press a key or wait for the hourly wake.
   Re-check the whole path on USB (~4 min, ends by itself): `mosquitto_pub -h 192.168.1.200 -t e1004-bench/button/test_pp_floor/command -m PRESS`
   → `e1004-bench/debug` shows ONE `Display update took` for CHARGE ME, a silent wake, then ONE for the normal boot.
+- **Battery mode + power switches (2026-12-23, [design/e1004-power.md](design/e1004-power.md)):** on battery it deep-sleeps
+  between jobs (photo page: until Photo Change Hour; map/rooms: every Sleep Duration), so `status` offline on battery is
+  NORMAL. Press a key to wake it (it stays up Key Awake Window, 120 s). Settings: `timeout 4 mosquitto_sub -h 192.168.1.200
+  -t 'e1004-bench/switch/+/state' -t 'e1004-bench/select/+/state' -v -W 3`. Test on USB: `mosquitto_pub -h 192.168.1.200
+  -t e1004-bench/switch/test_battery_mode/command -m ON` → debug shows `deep sleep 60s` three times with NO
+  `Display update took` on the wakes, then `test_battery_mode` OFF and it stays online. Battery record on `.210`:
+  `tools/e1004_battlog.sh --summary` (unit `e1004-battlog`).
 
 **Re-check (on `.210`):**
 ```sh

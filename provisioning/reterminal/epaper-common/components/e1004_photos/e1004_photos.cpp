@@ -89,7 +89,7 @@ void E1004Photos::rescan_() {
   uint64_t total = 0, freeb = 0;
   if (esp_vfs_fat_info("/sdcard", &total, &freeb) == ESP_OK) this->free_mb_ = (uint32_t) (freeb >> 20);
   LockGuard g(this->lock_);
-  std::string was = this->cur_ < this->names_.size() ? this->names_[this->cur_] : "";
+  std::string was = this->cur_ < this->names_.size() ? this->names_[this->cur_] : this->preferred_;
   this->names_ = std::move(names);
   auto it = std::find(this->names_.begin(), this->names_.end(), was);
   this->cur_ = it != this->names_.end() ? (size_t) (it - this->names_.begin()) : 0;
@@ -207,6 +207,7 @@ bool E1004Photos::canHandle(AsyncWebServerRequest *request) const {
 }
 
 void E1004Photos::handleBody(AsyncWebServerRequest *request, uint8_t *data, size_t len, size_t index, size_t total) {
+  this->last_http_ms_ = millis();
   if (index == 0) {                                    // first chunk: decide once, then just drain on error
     this->up_len_ = 0;
     this->up_status_ = 0;
@@ -228,6 +229,7 @@ static void send_json(AsyncWebServerRequest *request, int code, const std::strin
 }
 
 void E1004Photos::handleRequest(AsyncWebServerRequest *request) {
+  this->last_http_ms_ = millis();
   const std::string u = url_of(request);
   if (request->method() == HTTP_GET && u == "/photos") {
     if (!this->authorized_(request)) return send_json(request, 401, "{\"error\":\"unauthorized\"}");
@@ -296,6 +298,12 @@ std::string E1004Photos::current() {
 void E1004Photos::next() {
   LockGuard g(this->lock_);
   if (!this->names_.empty()) this->cur_ = (this->cur_ + 1) % this->names_.size();
+}
+void E1004Photos::select(const std::string &name) {
+  LockGuard g(this->lock_);
+  this->preferred_ = name;
+  auto it = std::find(this->names_.begin(), this->names_.end(), name);
+  if (it != this->names_.end()) this->cur_ = (size_t) (it - this->names_.begin());
 }
 void E1004Photos::prev() {
   LockGuard g(this->lock_);
