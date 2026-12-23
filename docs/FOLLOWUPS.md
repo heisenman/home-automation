@@ -10,11 +10,11 @@
 ## ✅ 2026-12-23 — Lotus dimmer `light_h_office` LIVE on ha-2 (ADR-0044)
 
 - Air-gap `192.168.1.112` (static lease), `ha-tuya-bridge` installed on ha-2; on/off and brightness verified through
-  the ha-2 API with device readback (0.1–0.5 s). Re-check: runbook Entry 8.
+  the ha-2 API with device readback (0.1–0.5 s); Hugh: "looks good" apart from the flicker. Re-check: runbook Entry 8.
 - **Pairing method that worked:** activation needs internet, so pair to a phone hotspot with the air-gap SSID + password.
   The dimmer prefers the real AP, so first ban it there: `ubus call hostapd.phy1-ap0 del_client` with `ban_time` (ms;
   self-expiring, 0 clears). Fetch the key (`tools/tuya_key_fetch.py USER_CODE --web 192.168.0.210:8899`), then hotspot off.
-- **Open:** long-run behaviour with no internet (watch for drops); PWA card not yet seen by Hugh; a ~1–2 s flicker at every
+- **Open:** long-run behaviour with no internet (watch for drops); a ~1–2 s flicker at every
   level is the dimmer + fixture pairing (a plain switch is steady), Hugh is living with it; no light control from the
   .210 standby in a failover (its registry has no entry); revoke the Home Assistant link in Smart Life.
 

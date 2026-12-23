@@ -1,6 +1,6 @@
 # ADR-0044 — Tuya LAN dimmer: local control on the air-gap, one bridge owns the connection
 
-**Date:** 2026-12-23 · **Owner:** dev2 · **Decider:** Hugh · **Status:** Accepted (built; deploy pending the device's move)
+**Date:** 2026-12-23 · **Owner:** dev2 · **Decider:** Hugh · **Status:** Accepted (live on ha-2 2026-12-23)
 **Relates to:** ADR-0002/0014 (traits, control conventions), ADR-0027 (one area source), ADR-0033 (no routing out of
 the air-gap), ADR-0040 (recording watch), ADR-0043 (the other vendor-LAN device).
 
