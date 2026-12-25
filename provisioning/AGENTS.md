@@ -11,6 +11,7 @@ How to stand up each box/device from scratch. Reproducible, gated where it touch
 | `01-bootstrap-iso.md` … `04-post-install.md`, `bootstrap/`, `autoinstall/`, `stage2-finish.sh` | Full server install (dictator/standby box) |
 | `reterminal/` | Seeed reTerminal **panels** (D1001/E1001): factory-flash backup, beachhead firmware, BLE edge node, **C6 serial-flash** (ADR-0019) |
 | `levoit/` | Levoit air purifier → local ESPHome (cloud severed) |
+| `zigbee/` | Zigbee2MQTT for the ZBDongle-E on ha-2: offline bundle build + install (ADR-0045) |
 | `openwrt/` | Air-gapped router (R7800) prestage |
 | `ntfy/` | Self-hosted push (MQTT → ntfy → phone) |
 | `broker-auth-cutover.md`, `control-go-live.md` | Broker auth posture; control-loop go-live |

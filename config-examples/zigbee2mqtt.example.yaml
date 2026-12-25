@@ -1,0 +1,29 @@
+# Zigbee2MQTT config template (ADR-0045). install.sh copies it to instance/zigbee2mqtt/configuration.yaml once;
+# after that Zigbee2MQTT owns that file (paired devices, generated network key: SECRET, 0600).
+version: 5
+mqtt:
+  base_topic: zigbee2mqtt
+  server: mqtt://localhost:1883
+  version: 4            # NOT 5: ha-2's broker caps messages at 64 KB and a v5 client stalls when one is refused
+serial:
+  port: __SERIAL_PORT__
+  adapter: ember        # ZBDongle-E = EFR32MG21; needs EmberZNet 7.4+
+  baudrate: 115200
+  rtscts: false         # this dongle has software flow control only
+advanced:
+  channel: 25           # clear of WiFi 1/6/11 (the air-gap AP's 2.4 GHz radio is on auto). Changing it can mean re-pairing
+  network_key: GENERATE
+  pan_id: GENERATE
+  ext_pan_id: GENERATE
+  last_seen: ISO_8601
+  log_output:
+    - console
+  log_level: info
+frontend:
+  enabled: true
+  host: 127.0.0.1       # no login on this page, so never on the LAN: ssh -L 8099:127.0.0.1:8099
+  port: 8099
+homeassistant:
+  enabled: false
+availability:
+  enabled: true

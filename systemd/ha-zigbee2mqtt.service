@@ -1,0 +1,38 @@
+[Unit]
+Description=Home Automation — Zigbee2MQTT (ZBDongle-E coordinator ↔ zigbee2mqtt/#, ADR-0045)
+After=mosquitto.service network.target
+Wants=mosquitto.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=notify
+User=visko
+Group=visko
+SupplementaryGroups=dialout
+WorkingDirectory=/opt/zigbee2mqtt
+Environment=NODE_ENV=production
+Environment=ZIGBEE2MQTT_DATA=/home/visko/home_automation/instance/zigbee2mqtt
+Environment=Z2M_ONBOARD_NO_SERVER=1
+ExecStart=/usr/bin/node index.js
+TimeoutStartSec=120
+WatchdogSec=30
+# Dongle unplugged = it exits; keep trying so plugging it back in is enough.
+Restart=always
+RestartSec=30
+UMask=0077
+MemoryMax=768M
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/home/visko/home_automation/instance/zigbee2mqtt
+PrivateTmp=yes
+DevicePolicy=closed
+DeviceAllow=char-ttyUSB rw
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=ha-zigbee2mqtt
+
+[Install]
+WantedBy=multi-user.target
