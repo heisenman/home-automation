@@ -1,6 +1,6 @@
 # ADR-0045 — Zigbee: a ZBDongle-E on ha-2 run by Zigbee2MQTT
 
-**Date:** 2026-12-25 · **Owner:** dev2 · **Decider:** Hugh · **Status:** Proposed (installed on ha-2 2026-12-25 but switched OFF: the dongle misbehaves, see Findings)
+**Date:** 2026-12-25 · **Owner:** dev2 · **Decider:** Hugh · **Status:** Accepted (live on ha-2 2026-12-25; no devices paired yet)
 **Relates to:** ADR-0001 (dictator authority), ADR-0002/0014 (traits), ADR-0012 (transports), ADR-0033 (no routing
 out of the air-gap), ADR-0044 (the other vendor-firmware dimmer).
 
@@ -8,7 +8,7 @@ out of the air-gap), ADR-0044 (the other vendor-firmware dimmer).
 
 Zigbee devices are coming, first an Inovelli Blue dimmer (VZM31-SN). Hugh plugged a SONOFF ZBDongle-E into ha-2.
 Verified on ha-2 2026-12-25: CP210x `10c4:ea60`, "Dongle Plus V2"; the radio answers as EZSP v13, EmberZNet **7.4.4**,
-the version Zigbee2MQTT recommends as a minimum. The version is fine; this unit's behaviour is not (Findings).
+the version Zigbee2MQTT recommends as a minimum. It misbehaved until it was replugged (Findings).
 
 ## Decision
 
@@ -34,9 +34,9 @@ the version Zigbee2MQTT recommends as a minimum. The version is fine; this unit'
 - **No failover for Zigbee.** The radio is in ha-2; while ha-2 is down nothing is controllable remotely. The dimmer's own
   paddle is expected to keep working. Moving the dongle and `instance/zigbee2mqtt/` to another box moves the network.
 - **Losing that directory means re-pairing everything.** `backup.sh` (sneakernet) does not include it yet.
-- The dongle sits behind a hub at the box. A short USB extension away from the case usually helps range; untested here.
+- A short USB extension away from the case usually helps range; untested here.
 
-## Findings (2026-12-25, on ha-2): the dongle fails after its network is up
+## Findings (2026-12-25, on ha-2): failed on the first port, clean after a replug into another
 
 - First start: network formed on channel 25, 2 CRC errors. **Every restart after that failed** (5 service starts + 2 debug
   runs): `[INIT TC] Network init timed out after 10000ms`.
@@ -45,6 +45,8 @@ the version Zigbee2MQTT recommends as a minimum. The version is fine; this unit'
   settings, then more CRC errors and `ERROR_WRONG_DIRECTION`.
 - Bad content under a valid checksum means it is wrong before the dongle sends it: its firmware or hardware, not the cable,
   the serial settings or Zigbee2MQTT. Which of the two is not known. A driver workaround was rejected for that reason.
-- **Try in order:** replug into another USB port (a real power cycle); reflash SONOFF's NCP 7.4.4
+- **Resolved by a replug:** Hugh moved it from the internal hub's port (`3-1.4`) to a direct port (`1-2`); the pass test below then
+  gave 6 clean starts out of 6 with 0 CRC errors. Not known whether the port or the power cycle fixed it.
+- **If it comes back, in order:** replug into another USB port (a real power cycle); reflash SONOFF's NCP 7.4.4
   (`itead/Sonoff_Zigbee_Dongle_Firmware`, `Dongle-E/NCP_7.4.4`); replace the dongle.
 - **Pass test:** start, then restart the service 5 times; every start reaches `Zigbee2MQTT started!` with no CRC errors.

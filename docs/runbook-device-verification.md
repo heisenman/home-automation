@@ -445,3 +445,15 @@ timeout 8 mosquitto_sub -h 192.168.1.200 -t e1004-bench/sensor/i2c_devices/state
 
 **Gotchas:** `python -m server.ingest.tuya_bridge --once` reads the device directly; stop the service first, as the
 device allows few connections. "cannot decrypt" or no reply after a re-pair = the old local key.
+
+## Entry 9 — The Zigbee coordinator (ZBDongle-E) is online on ha-2
+
+**Claim:** ha-2 runs a Zigbee network on channel 25 through `ha-zigbee2mqtt` ([ADR-0045](adr/ADR-0045-zigbee-coordinator.md)).
+
+**Check (on ha-2):**
+1. `systemctl is-active ha-zigbee2mqtt`, and `mosquitto_sub -h localhost -t zigbee2mqtt/bridge/state -C 1` says `online`.
+2. `sudo journalctl -u ha-zigbee2mqtt --since -1h -o cat | grep -cE 'frame with CRC|ERROR_'` gives 0 (the `CRC errors : RX=0` lines are just shutdown counters).
+3. Restart it: the journal reaches `Adapter network matches config` and `Zigbee2MQTT started!` within ~5 s.
+
+**Gotchas:** `Network init timed out` on every start = the dongle is sending malformed messages. Unplug it for 10 s and use a
+direct port; a service restart does not clear it. Web page: `ssh -L 8099:127.0.0.1:8099` to ha-2, then `localhost:8099`.
