@@ -7,11 +7,12 @@
 > is superseded: the real cluster is **.210 (dev/bridge) ↔ ha-2 (air-gap dictator)**. Verify state live/`git`,
 > not from these notes (they are suspect leads).
 
-## 🟡 2026-12-25 — Zigbee coordinator (ZBDongle-E on ha-2): built, awaiting install (ADR-0045)
+## 🔴 2026-12-25 — Zigbee on ha-2: installed but OFF, the dongle is faulty after its network starts (ADR-0045)
 
-- Dongle verified on ha-2, firmware 7.4.4, no flash needed. Bundle built + dry-run on `.210`.
-- **Next:** Hugh OKs the install (new unit on ha-2) → run `install.sh` → verify coordinator online, then add a runbook entry
-  and the unit to the required-services manifest.
+- `ha-zigbee2mqtt` is installed on ha-2, **stopped and disabled**. It worked once, then failed every restart; the dongle sends
+  malformed messages. Evidence + pass test: ADR-0045 Findings.
+- **Next:** Hugh replugs the dongle in another port → re-test; if it still fails, reflash 7.4.4 (needs his OK), then replace.
+- **Once it passes:** enable the service, add a runbook entry and the unit to the required-services manifest.
 - **When the Inovelli Blue (VZM31-SN) arrives:** pair it, then write the Zigbee → canonical bridge + control driver + PWA.
 - **Open:** add `instance/zigbee2mqtt/` to `provisioning/airgap/sneakernet/backup.sh`; USB extension for the dongle.
 - QuinLED An-Penta-Mini is WiFi (ESP32-C3), not Zigbee: a separate intake.
