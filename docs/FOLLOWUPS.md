@@ -7,6 +7,18 @@
 > is superseded: the real cluster is **.210 (dev/bridge) ↔ ha-2 (air-gap dictator)**. Verify state live/`git`,
 > not from these notes (they are suspect leads).
 
+## ✅ 2027-01-01 — `.210`'s copy of the ha-2 archive is complete again (`d6aad30`)
+
+- `ha-ag-reconcile-parquet` had copied nothing since at least 2026-11-17 (probably since the 2026-07-10 port-47222 lock):
+  `reconcile-agent.sh` refused `=` in paths and the job logged that as ok. `.210` was ~6.5M rows short of ha-2.
+- Fixed: `=` allowed; failed copies/merges retry, then fail the unit; the supervisor alerts on a failed `oneshot`; the merge
+  runs one device at a time (December peaks at ~2.6 GB; the old whole-month query needed >10 GB and died).
+- Verified: 12/12 months, 0 failures, every month on `.210` >= ha-2. Re-check: `journalctl -u ha-ag-reconcile-parquet -n 15`.
+- **Open:** `.210` holds 18,460 rows ha-2 lacks (mostly July and September; part of July is `gas_standby`). Not pushed: some may be
+  deliberate purges on ha-2. The phone alert for a failed pull has not been triggered for real.
+- **Open:** delete `~/ha-airgap-standby/instance/db/parquet.bak-pre-pull-20270101` (481 MB) once happy.
+- `cluster-doctor.sh` defaults still compare `.210` with `.245`; Hugh (2027-01-01): for production data only `.210` and ha-2 matter.
+
 ## ✅ 2026-12-25 — Zigbee coordinator LIVE on ha-2, no devices yet (ADR-0045)
 
 - `ha-zigbee2mqtt` runs and starts at boot; channel 25, joining closed. Re-check: runbook Entry 9.
