@@ -1,0 +1,78 @@
+# QuinLED An-Penta-Mini (ESP32-C3, 12-48V, 5 low-side PWM channels) — one tunable-white light on L1 (cool) + L2 (warm).
+# Pins: quinled.info/quinled-an-penta-mini-pinout-guide; the unit's factory WLED config agrees and says "rev": false
+# (active-high). L1/L2 are the 5 A channels, L3-L5 are 3 A. Backup + bring-up notes: README.md.
+#
+# PWM does not lower the voltage: the strip always gets full-voltage pulses, so it lights at ANY duty. The level below
+# is perceived brightness; duty = brightness^2.8 (ESPHome gamma), so 35 % = ~5 % power.
+#
+# Air-gap network ONLY: home-automation controls never join the household WiFi (ADR-0044). Recovery = USB-C.
+substitutions:
+  device_name: penta-bench        # bench name; becomes <area> once placed
+  boot_brightness: 35%
+
+esphome:
+  name: ${device_name}
+  friendly_name: ${device_name}
+
+esp32:
+  board: esp32-c3-devkitm-1
+  framework:
+    type: esp-idf
+
+logger:
+  level: INFO
+  hardware_uart: USB_SERIAL_JTAG
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  power_save_mode: none
+  reboot_timeout: 1h              # a reboot returns the lights to the boot level, so not on every short outage
+
+ota:
+  - platform: esphome
+    password: !secret ota_password_penta_bench
+
+safe_mode:
+
+mqtt:
+  broker: 192.168.1.200           # VIP, so a failover keeps the node connected
+  discovery: false                # nothing here reads Home Assistant discovery topics
+  reboot_timeout: 0s              # a broker outage must not reset the lights
+
+output:
+  - {platform: ledc, id: out_l1, pin: GPIO5, frequency: 19531Hz}
+  - {platform: ledc, id: out_l2, pin: GPIO4, frequency: 19531Hz}
+  # Unused channels: claimed so they are driven off instead of floating.
+  - {platform: ledc, id: out_l3, pin: GPIO1, frequency: 19531Hz}
+  - {platform: ledc, id: out_l4, pin: GPIO0, frequency: 19531Hz}
+  - {platform: ledc, id: out_l5, pin: GPIO3, frequency: 19531Hz}
+
+light:
+  # One tunable-white light (NFLS-VCTH1200 strip: common +24V, cool on L1, warm on L2).
+  - platform: cwww
+    name: "Light"
+    id: strip
+    cold_white: out_l1
+    warm_white: out_l2
+    cold_white_color_temperature: 6500 K
+    warm_white_color_temperature: 2700 K
+    constant_brightness: true     # cool + warm duty never exceeds 100 % in total: keeps a 5 m strip inside the 96 W driver
+    default_transition_length: 1s
+    restore_mode: ALWAYS_ON       # every power-up: on, at initial_state
+    initial_state:
+      # Must be COLD_WARM_WHITE: the only mode cwww supports. With COLOR_TEMPERATURE here ESPHome ignored the whole block
+      # and booted at 100 % (seen live 2027-01-01). 100/92 is what a 4000 K command sets.
+      color_mode: COLD_WARM_WHITE
+      state: true
+      brightness: "${boot_brightness}"
+      cold_white: 100%
+      warm_white: 92%
+
+sensor:
+  - platform: internal_temperature
+    name: "Chip Temperature"
+    update_interval: 60s
+  - platform: wifi_signal
+    name: "WiFi Signal"
+    update_interval: 60s

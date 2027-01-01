@@ -7,6 +7,12 @@
 > is superseded: the real cluster is **.210 (dev/bridge) ↔ ha-2 (air-gap dictator)**. Verify state live/`git`,
 > not from these notes (they are suspect leads).
 
+## 🟡 2027-01-01 — QuinLED An-Penta-Mini (`penta-bench`): flashed, on ha-2's broker; not in the registry or PWA yet
+
+- H office overhead, tunable-white strip. ESPHome, [provisioning/quinled/README.md](../provisioning/quinled/README.md). OTA proven.
+- **Open:** Hugh to confirm by eye (low at power-up, cool/warm the right way round); then registry + bridge + driver + PWA
+  (brightness and warm/cool), rename from `penta-bench`; DHCP static lease.
+
 ## ✅ 2027-01-01 — `.210`'s copy of the ha-2 archive is complete again (`d6aad30`)
 
 - `ha-ag-reconcile-parquet` had copied nothing since at least 2026-11-17 (probably since the 2026-07-10 port-47222 lock):
@@ -28,7 +34,7 @@
 - **Open:** add the unit to the required-services manifest (needs its own role: only the box with the dongle runs it).
 - **When the Inovelli Blue (VZM31-SN) arrives:** pair it, then write the Zigbee → canonical bridge + control driver + PWA.
 - **Open:** add `instance/zigbee2mqtt/` to `provisioning/airgap/sneakernet/backup.sh`; USB extension for the dongle.
-- QuinLED An-Penta-Mini is WiFi (ESP32-C3), not Zigbee: a separate intake.
+- QuinLED An-Penta-Mini: see the 2027-01-01 entry.
 
 ## ✅ 2026-12-23 — Lotus dimmer `light_h_office` LIVE on ha-2 (ADR-0044)
 
