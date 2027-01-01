@@ -7,11 +7,13 @@
 > is superseded: the real cluster is **.210 (dev/bridge) ↔ ha-2 (air-gap dictator)**. Verify state live/`git`,
 > not from these notes (they are suspect leads).
 
-## 🟡 2027-01-01 — QuinLED An-Penta-Mini (`penta-bench`): flashed, on ha-2's broker; not in the registry or PWA yet
+## ✅ 2027-01-01 — H office overhead light (`light_h_office_overhead`): QuinLED An-Penta-Mini on ha-2 + PWA
 
-- H office overhead, tunable-white strip. ESPHome, [provisioning/quinled/README.md](../provisioning/quinled/README.md). OTA proven.
-- **Open:** Hugh to confirm by eye (low at power-up, cool/warm the right way round); then registry + bridge + driver + PWA
-  (brightness and warm/cool), rename from `penta-bench`; DHCP static lease.
+- Tunable-white strip, ESPHome node `light-h-office-overhead`; [provisioning/quinled/README.md](../provisioning/quinled/README.md).
+  Cool/warm/full/off/power-up level confirmed on the strip by Hugh. Re-check: runbook Entry 10.
+- No new service: `ha-levoit-bridge` carries ESPHome lights too; new trait `color_temp`.
+- **Open:** not in the `.210` standby's registry (like the Lotus dimmer), so no control of it during a failover; adopting one
+  from the PWA "Standby hardware" list isn't built (registered by hand); the wall-switch question: a 24 V driver must not be fed by a dimmer.
 
 ## ✅ 2027-01-01 — `.210`'s copy of the ha-2 archive is complete again (`d6aad30`)
 

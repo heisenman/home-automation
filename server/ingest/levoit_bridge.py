@@ -45,6 +45,7 @@ import paho.mqtt.client as mqtt                       # noqa: E402
 from server.util.mqtt_creds import apply_credentials  # noqa: E402
 from server.util.registry_reload import RegistryReloader  # noqa: E402
 from server.control import actuator_state              # noqa: E402  (ADR-0027 shared stamp)
+from server.control import esphome_light                # noqa: E402
 from server.control.registry import load_control_registry  # noqa: E402
 
 try:
@@ -89,9 +90,26 @@ _METRIC_MAP: dict[str, tuple[str, callable]] = {
 }
 
 
+# Entities whose one JSON message carries several metrics -> (converter to {metric: value}, device type).
+_JSON_MAP: dict[str, tuple[callable, str]] = {
+    esphome_light.STATE: (esphome_light.metrics_of, esphome_light.DEVICE_TYPE),
+}
+
+
+def metrics_in(suffix: str, raw: str) -> dict[str, float]:
+    """The canonical metrics one entity message carries; {} when it isn't a bridged entity or doesn't parse."""
+    if suffix in _JSON_MAP:
+        return _JSON_MAP[suffix][0](raw)
+    if suffix in _METRIC_MAP:
+        metric, conv = _METRIC_MAP[suffix]
+        value = conv(raw)
+        return {} if value is None else {metric: value}
+    return {}
+
+
 def bridge_subscriptions() -> list[tuple[str, int]]:
     """Wildcard subscriptions: availability + every entity the bridge maps to a metric."""
-    return [("+/status", 0)] + [(f"+/{suffix}", 0) for suffix in _METRIC_MAP]
+    return [("+/status", 0)] + [(f"+/{suffix}", 0) for suffix in (*_METRIC_MAP, *_JSON_MAP)]
 
 
 def _utc_now() -> str:
@@ -141,20 +159,16 @@ class LevoitBridge:
         if self._quarantine is None:
             return
         _, _, suffix = msg.topic.partition("/")
-        mapped = _METRIC_MAP.get(suffix)
-        if not mapped:                                  # only real telemetry is worth keeping
-            return
         try:
             raw = msg.payload.decode().strip()
         except UnicodeDecodeError:
             return
-        metric, conv = mapped
-        value = conv(raw)
-        if value is None:
+        metrics = metrics_in(suffix, raw)
+        if not metrics:                                 # only real telemetry is worth keeping
             return
         self._quarantine.capture(source="levoit", identity=name, topic=msg.topic, payload=raw,
-                                 metrics={metric: value}, transport="wifi-mqtt",
-                                 device_type_hint="air_purifier", recv_ts=_utc_now())
+                                 metrics=metrics, transport="wifi-mqtt",
+                                 device_type_hint=_JSON_MAP[suffix][1] if suffix in _JSON_MAP else "air_purifier", recv_ts=_utc_now())
 
     def attach_reloader(self, reloader) -> "LevoitBridge":
         """Swap the static registry for a live mtime-reloading source so a device relocate
@@ -212,7 +226,7 @@ class LevoitBridge:
         if not reg:
             # `+/status` also matches non-purifier ESPHome nodes (panels); only a node publishing a bridged
             # metric is an unknown PURIFIER worth a warning.
-            if suffix in _METRIC_MAP and name not in self._unknown:
+            if (suffix in _METRIC_MAP or suffix in _JSON_MAP) and name not in self._unknown:
                 self._unknown.add(name)
                 log.warning("telemetry from UNKNOWN ESPHome node %r — adopt it from PWA Standby hardware "
                             "(or add it to levoit-devices.yaml)", name)
@@ -237,19 +251,15 @@ class LevoitBridge:
                 self._emit(reg, device_id, snapshot)
             return
 
-        mapped = _METRIC_MAP.get(suffix)
-        if not mapped:
+        metrics = metrics_in(suffix, raw)
+        if not metrics:
             return                                      # metadata / advanced control entity — not a metric
-        metric, conv = mapped
-        value = conv(raw)
-        if value is None:
-            return
 
         with self._lock:
             cur = self._state.setdefault(device_id, {})
-            if cur.get(metric) == value:
+            if all(cur.get(k) == v for k, v in metrics.items()):
                 return                                  # unchanged — skip (avoid re-writing on ESPHome republish)
-            cur[metric] = value
+            cur.update(metrics)
             snapshot = dict(cur)
         self._emit(reg, device_id, snapshot)            # immediate emit on a real change (low latency)
 
@@ -279,7 +289,8 @@ class LevoitBridge:
                 items = [(did, dict(m)) for did, m in self._state.items() if m]
             for did, metrics in items:
                 reg = self._by_devid.get(did)
-                if reg:
+                if reg and not (reg["device_type"] == esphome_light.DEVICE_TYPE
+                                and self._online.get(did) is False):    # an unplugged light has no state to repeat
                     self._emit(reg, did, metrics)
             if items:
                 log.debug("heartbeat re-emitted %d device snapshot(s)", len(items))

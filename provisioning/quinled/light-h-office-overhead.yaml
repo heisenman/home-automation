@@ -7,7 +7,7 @@
 #
 # Air-gap network ONLY: home-automation controls never join the household WiFi (ADR-0044). Recovery = USB-C.
 substitutions:
-  device_name: penta-bench        # bench name; becomes <area> once placed
+  device_name: light-h-office-overhead   # = the MQTT topic prefix; device_id light_h_office_overhead
   boot_brightness: 35%
 
 esphome:
@@ -31,7 +31,7 @@ wifi:
 
 ota:
   - platform: esphome
-    password: !secret ota_password_penta_bench
+    password: !secret ota_password_h_office_overhead
 
 safe_mode:
 

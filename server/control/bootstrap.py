@@ -14,6 +14,7 @@ from server.control.erv_driver import ErvEdgeTransport, erv_devices_of
 from server.control.plug_driver import PlugEdgeTransport, TasmotaPlugTransport, plug_devices_of, tasmota_plugs_of
 from server.control.host_led import HostLedTransport
 from server.control.issuer import CommandIssuer, MqttTransport, RoutingTransport
+from server.control import esphome_light
 from server.control.levoit_driver import LevoitMqttTransport, load_levoit_devices
 from server.control.midea_driver import MideaTransport, load_drivers_from_env
 from server.control.policy import PolicyStore
@@ -71,6 +72,12 @@ def build_issuer(master: str, *, control_registry: Path, node_secrets_lut: Path,
     if levoit_devices:
         lt = LevoitMqttTransport(levoit_devices, broker=broker, port=port)
         overrides.update({d: lt for d in levoit_devices})
+        # ESPHome lights share the purifiers' name map and transport; only the trait mapping differs.
+        lights = esphome_light.lights_of(registry) & set(levoit_devices)
+        if lights:
+            lg = LevoitMqttTransport(levoit_devices, broker=broker, port=port,
+                                     trait_map=esphome_light.LIGHT_TRAITS, require_online=True)
+            overrides.update({d: lg for d in lights})
     # Broan ERV via its enrolled edge node (hvac_c6): signed {p,s} commands, confirmed by the ERV's own
     # readback. Routed by device_type "erv" (ADR-0026), signed with the NODE's cmd_secret from the LUT.
     erv_devices = erv_devices_of(registry)

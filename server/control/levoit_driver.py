@@ -61,19 +61,23 @@ class LevoitMqttTransport:
     (the MQTT topic prefix). Each command opens a short-lived broker connection (like MqttTransport),
     publishes the command, and waits for the device to echo its new state."""
     def __init__(self, devices: dict[str, str], broker: str = "localhost", port: int = 1883,
-                 settle_s: float = 3.0):
+                 settle_s: float = 3.0, trait_map: dict | None = None, require_online: bool = False):
         import paho.mqtt.client as mqtt                    # lazy, like MqttTransport
         self._mqtt = mqtt
         self.devices = devices
         self.broker, self.port = broker, port
         self.settle_s = settle_s
+        self.trait_map = trait_map or _TRAIT_MAP           # esphome_light.LIGHT_TRAITS for a light
+        # The state topic is retained, so an unplugged device still "reports" its last value. With require_online
+        # its LWT decides: offline -> no-ack, never a confirmation from the retained value.
+        self.require_online = require_online
 
     def send_and_wait(self, *, node, device_id, area, cmd, now=None, timeout=5.0):
         name = self.devices.get(device_id)
         if name is None:
             return None                                   # not a Levoit → issuer maps to no-ack
         trait, action, args = cmd.get("trait"), cmd.get("action"), cmd.get("args", {})
-        m = _TRAIT_MAP.get(trait)
+        m = self.trait_map.get(trait)
         if m is None or action != "set":
             return protocol.build_ack(cmd_id=cmd["id"], status="rejected",
                                       reason=f"levoit: unsupported {trait}/{action}")
@@ -86,8 +90,13 @@ class LevoitMqttTransport:
         seen: list = []                                   # parsed values from state_topic, in arrival order
         matched = threading.Event()
         lock = threading.Lock()
+        offline = threading.Event()
+        status_topic = f"{name}/status"
 
         def on_msg(c, u, msg):
+            if msg.topic == status_topic:
+                (offline.clear if msg.payload.strip().lower() == b"online" else offline.set)()
+                return
             try:
                 v = parse(msg.payload.decode())
             except Exception:
@@ -104,10 +113,15 @@ class LevoitMqttTransport:
         try:
             c.connect(self.broker, self.port, 30)
             c.loop_start()
+            if self.require_online:
+                c.subscribe(status_topic, qos=0)
             c.subscribe(state_topic, qos=0)               # retained current value arrives first
             time.sleep(0.2)                               # let the retained state land (idempotent shortcut)
             with lock:
                 already = bool(seen) and seen[-1] == want
+            if offline.is_set():
+                log.warning("%s (%s) is offline: %s not sent", device_id, name, trait)
+                return None
             if not already:
                 c.publish(cmd_topic, payfn(want), qos=1)
                 matched.wait(deadline)

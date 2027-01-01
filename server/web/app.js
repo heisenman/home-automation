@@ -529,9 +529,10 @@ function ManualControl({ vm, isAdmin, onChange, onNeedAdmin }) {
   const act = vm.actuator || {};
   const cmds = (vm.controls || []).filter((c) =>
     c.kind === "setpoint" || c.kind === "ranged" || c.kind === "mode" || c.kind === "indicator" ||
-    c.kind === "timed" || c.kind === "switchable" || c.kind === "cycle" || c.kind === "power_mode");
+    c.kind === "color_temp" || c.kind === "timed" || c.kind === "switchable" || c.kind === "cycle" || c.kind === "power_mode");
   const spCtl = cmds.find((c) => c.kind === "setpoint");
   const rgCtl = cmds.find((c) => c.kind === "ranged");
+  const ctCtl = cmds.find((c) => c.kind === "color_temp");     // tunable-white light
   const modeCtl = cmds.find((c) => c.kind === "mode");
   const indCtl = cmds.find((c) => c.kind === "indicator");
   const tmCtl = cmds.find((c) => c.kind === "timed");
@@ -584,7 +585,6 @@ function ManualControl({ vm, isAdmin, onChange, onNeedAdmin }) {
   }
   const u = spCtl && spCtl.unit ? spCtl.unit : "";
   const spNow = spCtl ? act[spCtl.now_key] : null;
-  const rgNow = rgCtl ? act[rgCtl.now_key] : null;
   const modeNow = modeCtl ? act[modeCtl.now_key] : null;
   const modeLabel = modeCtl && modeNow != null
     ? ((modeCtl.options.find((o) => o.value === modeNow) || {}).label ?? modeNow) : null;
@@ -667,19 +667,22 @@ function ManualControl({ vm, isAdmin, onChange, onNeedAdmin }) {
             onClick=${() => cmd(spCtl, Number(target), "setpoint")}>Set</button>
           <span class="note">${spCtl.min}–${spCtl.max}${u}${spNow != null ? ` · now ${spNow}${u}` : ""}</span>
         </div>`}
-      ${rgCtl && html`
-        <div class="field"><label>${rgCtl.label}</label>
+      ${[rgCtl, ctCtl].filter(Boolean).map((ctl) => {        // brightness / fan speed, and a light's warm-cool
+        const now = act[ctl.now_key];
+        return html`
+        <div class="field"><label>${ctl.label}</label>
           <div class="controls">
-            ${rgCtl.options.map((o) => html`
-              <button class="btn sm ${rgNow === o.value ? "primary" : ""}" disabled=${busy === "ranged"}
-                title=${o.value} onClick=${() => cmd(rgCtl, o.value, "ranged")}>${o.label}</button>`)}
+            ${ctl.options.map((o) => html`
+              <button class="btn sm ${now === o.value ? "primary" : ""}" disabled=${busy === ctl.kind}
+                title=${o.value} onClick=${() => cmd(ctl, o.value, ctl.kind)}>${o.label}</button>`)}
           </div>
-          ${rgCtl.slider && html`
-            <input type="range" min=${rgCtl.slider.min} max=${rgCtl.slider.max} value=${rgNow ?? rgCtl.slider.min}
-              aria-label=${rgCtl.label} disabled=${busy === "ranged"}
-              onChange=${(e) => cmd(rgCtl, Number(e.target.value), "ranged")} />`}
-          ${rgNow != null && html`<span class="note">now: ${rgNow}${rgCtl.unit || ""}</span>`}
-        </div>`}
+          ${ctl.slider && html`
+            <input type="range" min=${ctl.slider.min} max=${ctl.slider.max} step=${ctl.slider.step || 1}
+              value=${now ?? ctl.slider.min} aria-label=${ctl.label} disabled=${busy === ctl.kind}
+              onChange=${(e) => cmd(ctl, Number(e.target.value), ctl.kind)} />`}
+          ${now != null && html`<span class="note">now: ${now}${ctl.unit || ""}</span>`}
+        </div>`;
+      })}
       ${modeCtl && html`
         <div class="field"><label>${modeCtl.label}</label>
           <div class="controls">

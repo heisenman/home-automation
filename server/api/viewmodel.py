@@ -495,6 +495,7 @@ _ROOM_NOTABLE_SKIP = set(_ROOM_FIXED_METRICS) | {
     "battery_pct", "aqi", "gas_ohm", "voc_raw",                       # battery + air-quality internals (Air col)
     "fan_on", "fan_speed", "filter_life_pct", "filter_low", "cadr",   # actuator state (no actuators, per Hugh)
     "target_humidity_pct", "mode", "running", "led_on", "light_on", "brightness_pct",
+    "color_temp_k",
 }
 
 
@@ -967,6 +968,9 @@ def trait_now_values(latest, traits_cfg: dict | None) -> dict:
         out["level"] = round(v[0])
         if out.get("switch_on") is not None:
             out["active"] = out["switch_on"]
+    ct = tc.get("color_temp") or {}
+    if ct.get("now_metric") and (v := latest(ct["now_metric"])) is not None:
+        out["kelvin"] = round(v[0])
     for k, ch in (sp.get("channels") or {}).items():
         m = (ch or {}).get("now_metric")
         if m and (v := latest(m)) is not None:
@@ -1128,6 +1132,16 @@ def build_controls(traits_cfg: dict | None, manual: bool = False, power_mode: st
         if cfg.get("unit"):
             c["unit"] = cfg["unit"]
         controls.append(c)
+    if "color_temp" in tc:
+        cfg = tc.get("color_temp") or {}
+        lo, hi = int(cfg.get("min", 2700)), int(cfg.get("max", 6500))
+        presets = cfg.get("presets") or {"Warm": lo, "Neutral": 4000, "Cool": hi}
+        controls.append({
+            "kind": "color_temp", "trait": "color_temp", "label": cfg.get("label") or "Warm / cool", "admin": True,
+            "options": [{"value": int(k), "label": str(n)} for n, k in presets.items() if lo <= int(k) <= hi],
+            "slider": {"min": lo, "max": hi, "step": int(cfg.get("step", 100))}, "unit": " K", "now_key": "kelvin",
+            "action": {"method": "POST", "path": _CMD_PATH, "trait": "color_temp", "action": "set",
+                       "arg_key": "kelvin"}})
     if "mode" in tc:
         cfg = tc.get("mode") or {}
         controls.append({

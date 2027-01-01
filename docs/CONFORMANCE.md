@@ -170,6 +170,7 @@ A device's contract is the **union** of the abilities it exercises. Illustrative
 | **E1001** (S3 ePaper) | A, E, F, G(display-only), I, J | Universal + A, E, F, I, J + G best-effort (wall clock, degrades gracefully) |
 | **E1004** (S3 colour ePaper) | A, D, E, F, G(display-only), I, J + stores user photos pushed to it | Universal + A, D, E, F, I, J + G best-effort; photo store: token-gated, name-validated, size-checked, server relays only (C does not bind — not a signing node) — see [design/e1004-intake.md](design/e1004-intake.md), [design/e1004-photo-frame.md](design/e1004-photo-frame.md) |
 | **Tuya dimmer** (Lotus, vendor firmware) | A, B | Universal + A, B — LAN appliance behind `ha-tuya-bridge`; C does not bind (it can't verify a signature) — see [ADR-0044](adr/ADR-0044-tuya-lan-dimmer.md) |
+| **QuinLED An-Penta-Mini** (ESPHome light) | A, B | Universal + A, B — plain-MQTT LAN appliance like the Levoits; C does not bind (it can't verify a signature) — see [provisioning/quinled](../provisioning/quinled/README.md) |
 | **ESP32-C6 relay** | A, C, D, G, I, J | Universal + A, C, D, G(required by C), I, J |
 | **Dictator / standby box** | H, K (+ owns all authority) | Universal + H, K |
 

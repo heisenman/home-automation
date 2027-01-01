@@ -81,6 +81,7 @@ _UNITS: dict[str, str] = {
     # Light dimmer (Tuya LAN via tuya_bridge, ADR-0044)
     "light_on": "",
     "brightness_pct": "%",
+    "color_temp_k": "K",                # tunable-white light (ESPHome via levoit_bridge)
 }
 
 

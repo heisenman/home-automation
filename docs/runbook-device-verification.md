@@ -457,3 +457,15 @@ device allows few connections. "cannot decrypt" or no reply after a re-pair = th
 
 **Gotchas:** `Network init timed out` on every start = the dongle is sending malformed messages. Unplug it for 10 s and use a
 direct port; a service restart does not clear it. Web page: `ssh -L 8099:127.0.0.1:8099` to ha-2, then `localhost:8099`.
+
+## Entry 10 — The H office overhead light (`light_h_office_overhead`) is controlled from ha-2
+
+**Claim:** ha-2 dims it and changes warm/cool over the air-gap, and it powers up soft (35 %, 4000 K).
+
+**Check:**
+1. `mosquitto_sub -h 192.168.1.200 -t 'light-h-office-overhead/#' -v -W 65`: `status online` and a light state.
+2. `mosquitto_sub -h 192.168.1.200 -t home/h_office/light_h_office_overhead/state -C 1`: `light_on`, `brightness_pct`, `color_temp_k`, `ts` under ~5 min old.
+3. From the PWA set 60 % and Warm: the strip follows and neither command reports no-ack.
+4. Cut its power for 5 s: it comes back on at 35 %.
+
+**Gotchas:** restarting it within a minute of a WiFi update rolls the firmware back. A `color_temp` command must be a whole number of mireds.

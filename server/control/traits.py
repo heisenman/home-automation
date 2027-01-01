@@ -98,6 +98,13 @@ def _ranged_set(args, cfg):
     return {"level": _as_number_in_range(args.get("level"), "level", lo, hi, integer=True)}
 
 
+def _color_temp_set(args, cfg):
+    """{kelvin}: a tunable-white light's colour temperature, snapped to `step` (default 100 K)."""
+    lo, hi, step = cfg.get("min", 2700), cfg.get("max", 6500), int(cfg.get("step", 100))
+    k = _as_number_in_range(args.get("kelvin"), "kelvin", lo, hi, integer=True)
+    return {"kelvin": round(k / step) * step}
+
+
 def _positionable_set(args, cfg):
     lo, hi = cfg.get("min", 0), cfg.get("max", 100)
     return {"position": _as_number_in_range(args.get("position"), "position", lo, hi, integer=True)}
@@ -168,6 +175,12 @@ _TRAITS: dict[str, Trait] = {
         actions={"set": _ranged_set},
         sensitive_actions=frozenset(),
         safe_state=lambda cfg: {"level": int(cfg.get("safe_level", cfg.get("min", 0)))},
+    ),
+    "color_temp": Trait(
+        name="color_temp", state_keys=("kelvin",),
+        actions={"set": _color_temp_set},
+        sensitive_actions=frozenset(),
+        safe_state=lambda cfg: {},                   # no colour is safer than another: leave it as it is
     ),
     # an indicator/status LED (e.g. a purifier's panel light, a host's NIC LEDs). Boolean on/off, same
     # shape as switchable but a DISTINCT trait so a device can carry BOTH a power switch (switchable) and an

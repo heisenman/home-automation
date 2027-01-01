@@ -173,3 +173,16 @@ devices:
     traits:
       switchable: {label: Light, now_metric: light_on}
       ranged: {min: 1, max: 100, unit: "%", label: Brightness, now_metric: brightness_pct, presets: [10, 25, 50, 75, 100], slider: true}
+
+  # ESPHome tunable-white light (QuinLED An-Penta-Mini, provisioning/quinled/). Its node name -> device_id goes in
+  # instance/levoit-devices.yaml (device_type: esphome_light); needs an issuer secret in control_secrets.yaml.
+  light_h_office_overhead:
+    node: server
+    area: h_office
+    device_type: esphome_light
+    function: illuminate
+    manual: true
+    traits:
+      switchable: {label: Light, now_metric: light_on}
+      ranged: {min: 10, max: 100, unit: "%", label: Brightness, now_metric: brightness_pct, presets: [10, 35, 60, 80, 100], slider: true}
+      color_temp: {min: 2700, max: 6500, step: 100, label: Warm / cool, now_metric: color_temp_k}

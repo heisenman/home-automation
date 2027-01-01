@@ -76,6 +76,8 @@ something cross-cutting a future agent would otherwise rebuild.
   `server/ingest/edge_discovery.py` (ADR-0036), ESPHome appliances classified by what they publish
   `server/ingest/esphome_discovery.py` (add a signature to `ABILITY_SIGNATURES`, not a new list). Adopting an
   ESPHome purifier = `server/esphome_intake.py` (append-and-verify registry writes; no auto-wired automation).
+- **Drive an LED strip (12-48 V, tunable white or dimmable)** → `provisioning/quinled/` (ESPHome on a QuinLED An-Penta-Mini) +
+  `server/control/esphome_light.py`; the Levoit bridge and transport carry it, no new service.
 - **Control a Tuya WiFi device locally (protocol 3.3)** → `server/control/tuya_lan.py` (client, no pip package) +
   `server/ingest/tuya_bridge.py` (owns the one connection); keys via `tools/tuya_key_fetch.py` (ADR-0044).
 - **Restart the command plane after a registry write, from an API request** → `admin_job` op
