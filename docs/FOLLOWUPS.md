@@ -15,8 +15,9 @@
 - **Open:** not in the `.210` standby's registry (like the Lotus dimmer), so no control of it during a failover; adopting one
   from the PWA "Standby hardware" list isn't built (registered by hand).
 - **Installed 2027-01-01, on the Lotus dimmer's circuit for now** (`light_h_office`, kept at 100 %). Tested there: power-up at 35 %,
-  then 60/100/35 % acked with no dropout; the driver buzzes when dimmed, faint at 100 %. Driver believed triac-capable, label not
-  confirmed; no long full-power heat check reported.
+  then 60/100/35 % acked with no dropout; the driver buzzes when dimmed, faint at 100 %. **Driver = DiodeDrive DVPL-96W-24V,
+  which the maker lists as NOT dimmable** (superbrightleds.com/dvpl-xw-24v; the triac version is DVPL-96W-24VT). Not for regular
+  use on the dimmer: leave it switched off there until the swap. No long full-power heat check reported.
 - **Open (Hugh):** swap the Lotus for the old standard switch. Then retire `light_h_office` on ha-2 (`control.yaml`,
   `tuya-devices.yaml`, its line in `control_secrets.yaml`), which also retires its command secret (exposed in a session log
   2027-01-01, so rotate it if the dimmer stays). `ha-tuya-bridge` then has no device. Keep the DHCP lease only if the dimmer is reused.
