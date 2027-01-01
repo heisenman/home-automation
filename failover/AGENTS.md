@@ -15,7 +15,7 @@ Concepts + operations: [README.md](README.md), [failover-runbook.md](failover-ru
 | `reconcile-parquet.sh` | Row-level parquet deep-reconcile (dedup, zstd, rebuilds hash manifest) | 0018 |
 | `provision-peer.sh` | Seed a peer: config → hot → archive → **hard gate** | 0018 |
 | `sync-standby.sh`, `primary-watch.sh`, `healthcheck.sh` | Sync / watch / health | — |
-| `cluster-doctor.sh` | Full cluster health check (convergence, archive completeness) | 0016,0018 |
+| `cluster-doctor.sh` | Full cluster health check (convergence, archive completeness); default pair ha-2 ⇄ .210, `--household` = .210 ⇄ .245 | 0016,0018 |
 | `failover-drill.sh` | Reversible, dry-runnable standby-seizure rehearsal | — |
 | `dictator-files.manifest`, `cluster.env.example` | What replicates; cluster config template | — |
 

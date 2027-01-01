@@ -17,7 +17,8 @@
 - **Open:** `.210` holds 18,460 rows ha-2 lacks (mostly July and September; part of July is `gas_standby`). Not pushed: some may be
   deliberate purges on ha-2. The phone alert for a failed pull has not been triggered for real.
 - **Open:** delete `~/ha-airgap-standby/instance/db/parquet.bak-pre-pull-20270101` (481 MB) once happy.
-- `cluster-doctor.sh` defaults still compare `.210` with `.245`; Hugh (2027-01-01): for production data only `.210` and ha-2 matter.
+- ✅ `cluster-doctor.sh` now checks ha-2 ⇄ `.210` by default (`--household` = `.210` ⇄ `.245`); the drill passes its own pair. Its
+  archive gate was being skipped as a WARN on large archives (progress bar in the output): fixed, and unreadable is now a FAIL.
 
 ## ✅ 2026-12-25 — Zigbee coordinator LIVE on ha-2, no devices yet (ADR-0045)
 

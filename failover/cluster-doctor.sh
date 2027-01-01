@@ -3,14 +3,34 @@
 # Asserts the safety invariants and a capability preflight; makes NO changes. Run on demand, and
 # especially AFTER a failover (or before promoting/joining a box). Exit 0 = all green, 1 = a FAIL.
 #
-#   env: PRIMARY_HOST(=210) STANDBY_HOST(=245) VIP(=.200) BROKER(=VIP) CLUSTER_KEY(ssh key, optional)
+# PAIRS (same names as failover-drill.sh):
+#   --airgap  (default)  ha-2 <-> .210, VIP .1.200: the production record (Hugh 2027-01-01). Run it on .210.
+#   --household          .210 <-> .245, VIP .0.200: the dev pair. .245 no longer matters for production data.
+#
+#   env (wins over the pair): PRIMARY_HOST STANDBY_HOST VIP BROKER(=VIP) HB_NODES CLUSTER_KEY(ssh key, optional)
 #        HEARTBEAT_FRESH(=12s)
 #        ASYMMETRIC pairs: STANDBY_REPO / STANDBY_CTRL_UNIT (and PRIMARY_* if it differs) — see below.
 # Synthesis #1 (docs/retro/dev-retro-synthesis.md): "invariant-first, verify state on the bus."
 set -uo pipefail
-PRIMARY="${PRIMARY_HOST:-192.168.0.210}"
-STANDBY="${STANDBY_HOST:-192.168.0.245}"
-VIP="${VIP:-192.168.0.200}"
+PAIR=airgap
+for a in "$@"; do case "$a" in
+  --airgap) PAIR=airgap;; --household) PAIR=household;;
+  -h|--help) sed -n '2,17p' "$0"; exit 0;;
+  *) echo "unknown arg: $a (use --airgap or --household)" >&2; exit 2;; esac; done
+if [ "$PAIR" = airgap ]; then
+  PRIMARY="${PRIMARY_HOST:-192.168.1.210}"; STANDBY="${STANDBY_HOST:-192.168.1.245}"; VIP="${VIP:-192.168.1.200}"
+  STANDBY_REPO="${STANDBY_REPO:-/home/visko/ha-airgap-standby}"
+  STANDBY_CTRL_UNIT="${STANDBY_CTRL_UNIT:-ha-ag-controller}"
+  HB_NODES="${HB_NODES:-210}"        # only .210 heartbeats this bus; ha-2's liveness is VRRP
+  ARCHIVE_FIX="On .210: sudo systemctl start ha-ag-reconcile-parquet (one-way pull; never --once, it writes ha-2)"
+  # ha-2 -> .210 is port 47222 only, and reconcile-only there, so probe with a verb reconcile-agent.sh allows
+  PEER_SSH_PORT=47222; PEER_PROBE="test -f $STANDBY_REPO/failover/reconcile-parquet.sh"
+else
+  PRIMARY="${PRIMARY_HOST:-192.168.0.210}"; STANDBY="${STANDBY_HOST:-192.168.0.245}"; VIP="${VIP:-192.168.0.200}"
+  HB_NODES="${HB_NODES:-210 245}"
+  ARCHIVE_FIX="Run failover/reconcile-parquet.sh --once (or provision-peer)"
+  PEER_SSH_PORT=22; PEER_PROBE=true
+fi
 BROKER="${BROKER:-$VIP}"
 HEARTBEAT_FRESH="${HEARTBEAT_FRESH:-12}"
 KEY="${CLUSTER_KEY:-$HOME/.ssh/id_cluster}"   # default to the cluster key like the other failover scripts (else SSH-to-peer false-fails)
@@ -38,7 +58,7 @@ wn(){ printf '  [WARN] %s\n' "$*"; warn=$((warn+1)); }
 hdr(){ printf '\n== %s ==\n' "$*"; }
 
 now=$(date +%s)
-echo "cluster-doctor $(date -Is)  primary=$PRIMARY standby=$STANDBY vip=$VIP"
+echo "cluster-doctor $(date -Is)  pair=$PAIR primary=$PRIMARY standby=$STANDBY vip=$VIP"
 
 # ---- gather per-node facts (one SSH round-trip each) ----
 declare -A CTRL VIPH KA SQL REACH
@@ -81,7 +101,7 @@ fi
 
 # ---- heartbeats on the bus (verify state on the bus, not just systemd) ----
 hdr "Cluster bus heartbeats ($BROKER)"
-for node in 210 245; do
+for node in $HB_NODES; do
   msg=$(timeout 5 mosquitto_sub -h "$BROKER" -t "ha/cluster/$node/heartbeat" -C 1 -W 4 2>/dev/null)
   if [ -z "$msg" ]; then wn "no heartbeat retained for node $node"; continue; fi
   ts=$(sed -n 's/.*"ts":[[:space:]]*\([0-9]\{1,\}\).*/\1/p' <<<"$msg"); age=$(( now - ${ts:-0} ))
@@ -102,7 +122,7 @@ if timeout 4 bash -c "cat </dev/null >/dev/tcp/${VIP}/1883" 2>/dev/null; then ok
 else no "VIP $VIP:1883 NOT reachable from this host's segment"; fi
 # cluster SSH bidirectional (fence/sync transport)
 if [ "${REACH[$PRIMARY]}" = yes ] && [ "${REACH[$STANDBY]}" = yes ]; then
-  on "$PRIMARY" "ssh -i ~/.ssh/id_cluster -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=accept-new visko@$STANDBY true" \
+  on "$PRIMARY" "ssh -n -p $PEER_SSH_PORT -i ~/.ssh/id_cluster -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=accept-new visko@$STANDBY '$PEER_PROBE'" \
      && ok "cluster SSH $PRIMARY -> $STANDBY (fence/sync path)" || wn "cluster SSH $PRIMARY -> $STANDBY failed (id_cluster?)"
 fi
 
@@ -192,23 +212,25 @@ fi
 # After reconcile-parquet they must converge; a material shortfall on either box FAILs.
 hdr "Archive completeness (ADR-0018)"
 arch_stats(){ # $1=host -> "rows|earliest" from that box's parquet archive (via its venv duckdb)
+  # File metadata only: exact, instant, and no progress bar. The full scan drew one on stdout once the archive got
+  # big, the count failed to parse, and this gate was skipped as a WARN (found 2027-01-01).
   local pyexpr='import glob,duckdb,sys
 f=[x for x in glob.glob(sys.argv[1]+"/**/*.parquet",recursive=True) if "/year=0/" not in x]
-print(("0|") if not f else "{}|{}".format(*duckdb.connect().execute(f"SELECT COUNT(*),MIN(ts) FROM read_parquet({f!r},union_by_name=true)").fetchone()).replace("None",""))'
+print(("0|") if not f else "{}|{}".format(*duckdb.connect().execute(f"SELECT (SELECT SUM(num_rows)::BIGINT FROM parquet_file_metadata({f!r})),(SELECT MIN(stats_min_value) FROM parquet_metadata({f!r}) WHERE path_in_schema=\"ts\")".replace(chr(34),chr(39))).fetchone()).replace("None",""))'
   local r; r=$(repo_of "$1"); on "$1" "$r/venv/bin/python3 -c '$pyexpr' '$r/instance/db/parquet'"
 }
 if [ "${REACH[$PRIMARY]}" = yes ] && [ "${REACH[$STANDBY]}" = yes ]; then
   pStat=$(arch_stats "$PRIMARY"); sStat=$(arch_stats "$STANDBY")
   pRows="${pStat%%|*}"; pMin="${pStat#*|}"; sRows="${sStat%%|*}"; sMin="${sStat#*|}"
   if ! [[ "$pRows" =~ ^[0-9]+$ && "$sRows" =~ ^[0-9]+$ ]]; then
-    wn "couldn't read parquet archive stats on both boxes (duckdb/venv missing?) — skipping archive gate"
+    no "couldn't read parquet archive stats (primary='${pStat:0:40}' standby='${sStat:0:40}') — archive NOT checked"
   else
     hi=$pRows; [ "$sRows" -gt "$hi" ] && hi=$sRows
     tol=$(( hi / 100 + 50 ))                         # ~1% + floor (absorbs in-flight compaction)
     diff=$(( pRows > sRows ? pRows - sRows : sRows - pRows ))
     echo "  primary=$PRIMARY rows=$pRows earliest=${pMin:-none} | standby=$STANDBY rows=$sRows earliest=${sMin:-none}"
     if [ "$diff" -le "$tol" ]; then ok "parquet archives converged (Δ$diff ≤ tol $tol rows)"
-    else no "parquet archives DIVERGE (Δ$diff > tol $tol) — a box is missing archive the peer holds. Run failover/reconcile-parquet.sh --once (or provision-peer). A failover to the thin box now serves truncated history."; fi
+    else no "parquet archives DIVERGE (Δ$diff > tol $tol) — a box is missing archive the peer holds. $ARCHIVE_FIX. A failover to the thin box now serves truncated history."; fi
     # depth: neither dictator-capable box should be materially shallower than the other
     if [ -n "$pMin" ] && [ -n "$sMin" ] && [ "$pMin" != "$sMin" ]; then
       shallow=$PRIMARY; deep=$sMin; [ "$pMin" \> "$sMin" ] || { shallow=$STANDBY; deep=$pMin; }

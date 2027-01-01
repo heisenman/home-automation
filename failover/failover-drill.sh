@@ -120,7 +120,7 @@ do_restore(){ FORCE_RUN=1
   local t; t=$(wait_until "vip->primary" 'vip_on "$PRIMARY"') && ok "VIP reclaimed by $PRIMARY in ${t}s" || no "$PRIMARY did NOT reclaim VIP within ${TIMEOUT}s (investigate)"
   [ "$(state_on "$STANDBY" "$STANDBY_CU")" != active ] && ok "standby $STANDBY controller stopped" || wn "standby $STANDBY controller still active — primary-watch should demote it"
   [ "$(state_on "$PRIMARY" "$PRIMARY_CU")" = active ] && ok "primary $PRIMARY controller active" || wn "primary $PRIMARY controller not active yet"
-  "$HERE/cluster-doctor.sh" >/dev/null 2>&1 && ok "cluster-doctor HEALTHY" || wn "cluster-doctor not green — investigate"; }
+  "$HERE/cluster-doctor.sh" "--$PAIR" >/dev/null 2>&1 && ok "cluster-doctor HEALTHY" || wn "cluster-doctor not green — investigate"; }
 
 arm_deadman(){ # transient timer runs `restore` as root if this process dies (root can read the key for the peer
                 # SSH; local sudo is a no-op). Cancelled on a clean run by disarm_deadman.
@@ -140,7 +140,7 @@ if [ "$CMD" = checkpoint ]; then hdr "Checkpoint baseline"; capture_baseline "$C
 # ---- preflight (ALWAYS; this is the whole of dry-run) -----------------------------------------------
 hdr "Preflight ($PAIR)"
 if [ -x "$HERE/cluster-doctor.sh" ]; then
-  if "$HERE/cluster-doctor.sh" >/tmp/drill-doctor.$$ 2>&1; then ok "cluster-doctor: HEALTHY (preconditions green)"
+  if "$HERE/cluster-doctor.sh" "--$PAIR" >/tmp/drill-doctor.$$ 2>&1; then ok "cluster-doctor: HEALTHY (preconditions green)"
   else wn "cluster-doctor reports issues (see below) — review before a live run"; sed 's/^/      /' /tmp/drill-doctor.$$ | tail -25; fi
   rm -f /tmp/drill-doctor.$$
 else wn "cluster-doctor.sh not found/executable — skipping the invariant precheck"; fi
@@ -211,7 +211,7 @@ if [ "$ACTUATE" = 1 ]; then hdr "5. Actuate from $TARGET (gated)"; wn "actuation
 hdr "6. Fail back (start keepalived on $CUR_MASTER; it preempts)"; run_on "$CUR_MASTER" systemctl start keepalived
 t_back=$(wait_until "vip->master" 'vip_on "$CUR_MASTER"') && ok "VIP reclaimed by $CUR_MASTER in ${t_back}s" || no "$CUR_MASTER did NOT reclaim VIP"
 t_demote=$(wait_until "ctl<-target" '[ "$(state_on "$TARGET" "$(cu_of "$TARGET")")" != active ]') && ok "$TARGET auto-demoted in ${t_demote}s" || no "$TARGET did NOT auto-demote"
-hdr "7. Verify + timings"; "$HERE/cluster-doctor.sh" >/dev/null 2>&1 && ok "cluster-doctor HEALTHY post-drill" || wn "cluster-doctor not green post-drill — investigate"
+hdr "7. Verify + timings"; "$HERE/cluster-doctor.sh" "--$PAIR" >/dev/null 2>&1 && ok "cluster-doctor HEALTHY post-drill" || wn "cluster-doctor not green post-drill — investigate"
 rto=$(( ${t_vip:-0} + ${t_ctl:-0} ))
 [ "$rto" -le "$RTO_BUDGET_S" ] && ok "failover RTO ~${rto}s within budget ${RTO_BUDGET_S}s" || no "failover RTO ~${rto}s EXCEEDS budget ${RTO_BUDGET_S}s (tighten VRRP/heartbeat timing)"
 echo "  RTO (failover): VIP ${t_vip:-?}s + controller ${t_ctl:-?}s = ~${rto}s (budget ${RTO_BUDGET_S}s) ; failback: VIP ${t_back:-?}s / demote ${t_demote:-?}s"

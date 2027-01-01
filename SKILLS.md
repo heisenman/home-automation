@@ -39,7 +39,7 @@ tool that carries the steps. (Convention: ADR-0021. New runbook → add a row he
 | Rehearse a failover (reversible drill) | [docs/failover-drill.md](docs/failover-drill.md), `failover/failover-drill.sh` |
 | History / parquet reconciliation | `failover/reconcile-history.sh`, `failover/reconcile-parquet.sh` (ADR-0016/0018) |
 | Seed/provision a peer node | `failover/provision-peer.sh` |
-| Cluster health check | `failover/cluster-doctor.sh` |
+| Cluster health check | `failover/cluster-doctor.sh` (ha-2 ⇄ .210; `--household` = .210 ⇄ .245) |
 
 ## Coordination
 
