@@ -13,7 +13,13 @@
   Cool/warm/full/off/power-up level confirmed on the strip by Hugh. Re-check: runbook Entry 10.
 - No new service: `ha-levoit-bridge` carries ESPHome lights too; new trait `color_temp`.
 - **Open:** not in the `.210` standby's registry (like the Lotus dimmer), so no control of it during a failover; adopting one
-  from the PWA "Standby hardware" list isn't built (registered by hand); the wall-switch question: a 24 V driver must not be fed by a dimmer.
+  from the PWA "Standby hardware" list isn't built (registered by hand).
+- **Installed 2027-01-01, on the Lotus dimmer's circuit for now** (`light_h_office`, kept at 100 %). Tested there: power-up at 35 %,
+  then 60/100/35 % acked with no dropout; the driver buzzes when dimmed, faint at 100 %. Driver believed triac-capable, label not
+  confirmed; no long full-power heat check reported.
+- **Open (Hugh):** swap the Lotus for the old standard switch. Then retire `light_h_office` on ha-2 (`control.yaml`,
+  `tuya-devices.yaml`, its line in `control_secrets.yaml`), which also retires its command secret (exposed in a session log
+  2027-01-01, so rotate it if the dimmer stays). `ha-tuya-bridge` then has no device. Keep the DHCP lease only if the dimmer is reused.
 
 ## ✅ 2027-01-01 — `.210`'s copy of the ha-2 archive is complete again (`d6aad30`)
 
