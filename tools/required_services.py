@@ -159,6 +159,8 @@ def cmd_check(manifest, roles, args) -> int:
         elif must == "active" and active != "active":
             (warns if meta["optional"] else gaps).append(
                 (name, "INACTIVE", f"required active, is {active}"))
+        elif must == "oneshot" and active == "failed":      # idle is normal for a oneshot; a failed last run is not
+            (warns if meta["optional"] else gaps).append((name, "FAILED", "last run failed"))
         else:
             ok.append((name, must, active))
     host = socket.gethostname()

@@ -48,6 +48,17 @@ log(){ printf '%s reconcile-parquet %s\n' "$(date -Is)" "$*" | tee -a "$RLOG" 2>
 RSH(){ ssh -n -p "${CLUSTER_SSH_PORT:-22}" -i "$CLUSTER_KEY" -o BatchMode=yes -o ConnectTimeout=8 -o StrictHostKeyChecking=accept-new "visko@$PEER_HOST" "$@"; }
 SCP(){ scp -O -P "${CLUSTER_SSH_PORT:-22}" -i "$CLUSTER_KEY" -o BatchMode=yes -o ConnectTimeout=8 -o StrictHostKeyChecking=accept-new "$@"; }
 
+# Copy one peer partition, retrying a WiFi blip. What still fails fails the PASS (exit 1): for months every copy was
+# refused by reconcile-agent.sh and logged as "ok — self-corrects", so the unit stayed green (found 2027-01-01).
+fetch_peer(){ # $1=relpath $2=dest; last scp error is left in $2.err
+  local try
+  for try in 1 2 3; do
+    SCP "visko@$PEER_HOST:$REMOTE_REPO/$PARQUET_DIR/$1" "$2" >/dev/null 2>"$2.err" && return 0
+    [ "$try" = 3 ] || sleep "${RECONCILE_RETRY_S:-5}"
+  done
+  return 1
+}
+
 # list local partition files as relpaths under the parquet root (e.g. year=2026/month=03/2026-03.parquet),
 # excluding the stray year=0 partition that a bad compaction can leave behind.
 list_local(){ [ -d "$PQ" ] || return 0; ( cd "$PQ" && find . -name '*.parquet' ! -path './year=0/*' -printf '%P\n' 2>/dev/null | sort ); }
@@ -58,27 +69,54 @@ do_merge(){ # $1=relpath  $2=peer parquet file (may be empty/absent)
   local rel="$1" peerf="${2:-}" out="$PQ/$1" dir; dir="$(dirname "$out")"
   mkdir -p "$dir"
   "$PYBIN" - "$out" "$out" "$peerf" <<'PY'
-import os, sys
+import os, shutil, sys
 out = sys.argv[1]
 inputs = [p for p in sys.argv[2:] if p and os.path.exists(p) and os.path.getsize(p) > 0]
 if not inputs:
     print(0); sys.exit(0)
 import duckdb
+import pyarrow.parquet as pq
+# One device at a time, in device_id order: a whole-month window+sort needed >10 GB at 30M+ rows/month and
+# died (2027-01-01). The archive is sorted by device_id, so each pass prunes to its own row groups.
+spill = os.path.join(os.path.dirname(os.path.abspath(out)), ".merge-spill")
 con = duckdb.connect()
+con.execute("SET memory_limit='2GB'")
+con.execute("SET threads=4")
+con.execute(f"SET temp_directory='{spill}'")
 tmp = out + ".tmp"
-con.execute(f"""
-  COPY (
-    SELECT * EXCLUDE (rn) FROM (
-      SELECT *, row_number() OVER (
-        PARTITION BY device_id, ts, metric ORDER BY value DESC NULLS LAST
-      ) AS rn
-      FROM read_parquet({inputs!r}, union_by_name=true)
-    ) WHERE rn = 1
-    ORDER BY device_id, metric, ts
-  ) TO '{tmp}' (FORMAT parquet, COMPRESSION zstd, COMPRESSION_LEVEL 6, ROW_GROUP_SIZE 100000);
-""")  # match server/storage/compactor.py (zstd/6/100k) + sort for column locality so a merge doesn't bloat the archive
-os.replace(tmp, out)                       # atomic within the same dir
-print(con.execute(f"SELECT COUNT(*) FROM read_parquet(['{out}'])").fetchone()[0])
+src = f"read_parquet({inputs!r}, union_by_name=true)"
+rows, writer = 0, None
+try:
+    for (dev,) in con.execute(f"SELECT DISTINCT device_id FROM {src} ORDER BY device_id").fetchall():
+        cond = "device_id IS NULL" if dev is None else "device_id = ?"
+        reader = con.execute(f"""
+          SELECT * EXCLUDE (rn) FROM (
+            SELECT *, row_number() OVER (
+              PARTITION BY device_id, ts, metric ORDER BY value DESC NULLS LAST
+            ) AS rn
+            FROM {src} WHERE {cond}
+          ) WHERE rn = 1
+          ORDER BY metric, ts
+        """, [] if dev is None else [dev]).fetch_record_batch(100000)
+        if writer is None:   # match server/storage/compactor.py (zstd/6/100k); sorted so a merge doesn't bloat it
+            writer = pq.ParquetWriter(tmp, reader.schema, compression="zstd", compression_level=6)
+        for batch in reader:
+            writer.write_batch(batch, row_group_size=100000)
+            rows += batch.num_rows
+    if writer is None:
+        print(0); sys.exit(0)
+    writer.close(); writer = None
+    if pq.ParquetFile(tmp).metadata.num_rows != rows:
+        sys.exit("merged file row count mismatch, keeping the original")
+    os.replace(tmp, out)                   # atomic within the same dir
+finally:
+    if writer is not None:
+        writer.close()
+    if os.path.exists(tmp):
+        os.remove(tmp)
+    con.close()
+    shutil.rmtree(spill, ignore_errors=True)
+print(rows)
 PY
 }
 
@@ -88,7 +126,7 @@ reconcile_once(){
   [ -x "$PYBIN" ] || { command -v "$PYBIN" >/dev/null || { log "no python ($PYBIN) — skip"; return 0; }; }
   "$PYBIN" -c 'import duckdb' 2>/dev/null || { log "duckdb absent in $PYBIN — skip (install in the venv)"; return 0; }
   mkdir -p "$PQ"
-  local locals peers union rel pf added pushed
+  local locals peers union rel pf added pushed failed=0
   locals="$(list_local)"
   peers="$(RSH "cd $REMOTE_REPO && bash failover/reconcile-parquet.sh --list" 2>/dev/null || true)"
   union="$(printf '%s\n%s\n' "$locals" "$peers" | sed '/^$/d' | sort -u)"
@@ -98,24 +136,27 @@ reconcile_once(){
     # PULL: bring the peer's copy of this partition over and row-merge it into ours.
     if printf '%s\n' "$peers" | grep -qxF "$rel"; then
       pf="/tmp/pq-peer-$$.parquet"
-      if SCP "visko@$PEER_HOST:$REMOTE_REPO/$PARQUET_DIR/$rel" "$pf" >/dev/null 2>&1; then
-        added="$(do_merge "$rel" "$pf")"; rm -f "$pf"
-        log "pull: $rel -> local now $added row(s)"
+      if fetch_peer "$rel" "$pf"; then
+        if added="$(do_merge "$rel" "$pf")"; then log "pull: $rel -> local now $added row(s)"
+        else failed=$((failed+1)); log "pull: $rel MERGE FAILED (local file unchanged)"; fi
       else
-        log "pull: $rel scp failed (ok — self-corrects next pass)"
+        failed=$((failed+1)); log "pull: $rel COPY FAILED: $(tail -n1 "$pf.err" 2>/dev/null)"
       fi
+      rm -f "$pf" "$pf.err"
     fi
     # PUSH: hand the peer our (now-merged) partition so it converges to the same union.
     if [ -f "$PQ/$rel" ]; then
       if SCP "$PQ/$rel" "visko@$PEER_HOST:/tmp/pq-local-$$.parquet" >/dev/null 2>&1; then
-        pushed="$(RSH "cd $REMOTE_REPO && bash failover/reconcile-parquet.sh --merge '$rel' /tmp/pq-local-$$.parquet; rm -f /tmp/pq-local-$$.parquet" 2>/dev/null || echo '?')"
-        log "push: $rel -> peer now $pushed row(s)"
+        pushed="$(RSH "cd $REMOTE_REPO && bash failover/reconcile-parquet.sh --merge '$rel' /tmp/pq-local-$$.parquet; rm -f /tmp/pq-local-$$.parquet" 2>/dev/null)" || pushed=""
+        # the cleanup at the end hides a failed merge's exit code; a good merge always prints its row count
+        [ -n "$pushed" ] && log "push: $rel -> peer now $pushed row(s)" \
+          || { failed=$((failed+1)); log "push: $rel PEER MERGE FAILED"; }
       else
-        log "push: $rel scp->peer failed (ok — self-corrects next pass)"
+        failed=$((failed+1)); log "push: $rel COPY TO PEER FAILED"
       fi
     fi
   done 3<<<"$union"        # read on FD 3 so ssh/scp in the body can't steal the loop's stdin
-  log "parquet reconcile pass complete ($(printf '%s\n' "$union" | grep -c . ) partition(s))"
+  log "parquet reconcile pass complete ($(printf '%s\n' "$union" | grep -c . ) partition(s), $failed failure(s))"
   # ADR-0004 manifest: the merges above rewrote/added partitions, so manifest.json is now stale on BOTH
   # boxes. Rebuild it in the SAME pass — otherwise ha-verify-hashes false-alarms MISMATCH/MISSING on a
   # correct archive (the seam found 2026-06-26, post-ADR-0018-seed). Non-fatal: a missing tool or an
@@ -127,6 +168,7 @@ reconcile_once(){
   fi
   RSH "cd '$REMOTE_REPO' && [ -f '$REBUILD' ] && venv/bin/python3 '$REBUILD' --parquet-dir '$PARQUET_DIR' >/dev/null 2>&1" \
     && log "manifest rebuilt (peer $PEER_HOST)" || log "manifest rebuild (peer) skipped/failed — self-corrects next pass"
+  [ "$failed" -eq 0 ]
 }
 
 # --- one-way PULL pass: converge OUR archive FROM the peer's, WITHOUT ever writing the peer -------------
@@ -142,25 +184,27 @@ reconcile_pull(){
   [ -x "$PYBIN" ] || { command -v "$PYBIN" >/dev/null || { log "no python ($PYBIN) — skip"; return 0; }; }
   "$PYBIN" -c 'import duckdb' 2>/dev/null || { log "duckdb absent in $PYBIN — skip (install in the venv)"; return 0; }
   mkdir -p "$PQ"
-  local peers rel pf added
+  local peers rel pf added failed=0
   peers="$(RSH "cd $REMOTE_REPO && bash failover/reconcile-parquet.sh --list" 2>/dev/null || true)"
-  [ -n "$peers" ] || { log "peer $PEER_HOST has no partitions (unreachable?) — nothing to pull"; return 0; }
+  [ -n "$peers" ] || { log "peer $PEER_HOST has no partitions (unreachable?) — nothing to pull"; return 1; }
   while IFS= read -r rel <&3; do
     [ -n "$rel" ] || continue
     pf="/tmp/pq-peer-$$.parquet"
-    if SCP "visko@$PEER_HOST:$REMOTE_REPO/$PARQUET_DIR/$rel" "$pf" >/dev/null 2>&1; then
-      added="$(do_merge "$rel" "$pf")"; rm -f "$pf"
-      log "pull: $rel -> local now $added row(s)"
+    if fetch_peer "$rel" "$pf"; then
+      if added="$(do_merge "$rel" "$pf")"; then log "pull: $rel -> local now $added row(s)"
+      else failed=$((failed+1)); log "pull: $rel MERGE FAILED (local file unchanged)"; fi
     else
-      log "pull: $rel scp failed (ok — self-corrects next pass)"
+      failed=$((failed+1)); log "pull: $rel COPY FAILED: $(tail -n1 "$pf.err" 2>/dev/null)"
     fi
+    rm -f "$pf" "$pf.err"
   done 3<<<"$peers"        # read on FD 3 so the scp in the body can't steal the loop's stdin (2026-06-25 bug)
-  log "parquet PULL pass complete ($(printf '%s\n' "$peers" | grep -c . ) peer partition(s); peer UNTOUCHED)"
+  log "parquet PULL pass complete ($(printf '%s\n' "$peers" | grep -c . ) peer partition(s), $failed failure(s); peer UNTOUCHED)"
   local REBUILD="tools/rebuild_parquet_manifest.py"
   if [ -f "$REPO/$REBUILD" ]; then
     "$PYBIN" "$REPO/$REBUILD" --parquet-dir "$PQ" >/dev/null 2>&1 \
       && log "manifest rebuilt (local)" || log "manifest rebuild (local) failed — self-corrects next pass"
   fi
+  [ "$failed" -eq 0 ]
 }
 
 case "${1:---once}" in

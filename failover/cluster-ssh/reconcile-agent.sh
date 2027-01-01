@@ -28,7 +28,7 @@ case "$c" in *..*) refuse;; esac
 
 # charset classes (deliberately exclude shell metacharacters ; & | $ ( ) < > ` space etc.)
 TS='[0-9A-Za-z:._-]+'      # cutoff timestamp, e.g. 2026-07-09T00:00:00Z
-REL='[0-9A-Za-z._/-]+'     # relative repo path (parquet/hot.db/instance files)
+REL='[0-9A-Za-z._/=-]+'    # relative repo path; '=' because partitions live in year=YYYY/month=MM/
 NAME='[0-9A-Za-z._-]+'     # snap / device name
 PID='[0-9]+'
 HAUNIT='ha-[0-9A-Za-z._-]+\.(service|timer)'   # peer-repair: an ha-* unit this box may be asked to rerun

@@ -15,7 +15,7 @@
 # Per-unit fields:
 #   must: active   -> long-running service (or a .timer) that MUST be `systemctl is-active`
 #         gated    -> installed but intentionally DISABLED here (started only by VRRP/failover); absence != gap
-#         oneshot  -> applies-then-exits; `inactive` is normal (installed+enabled is what's checked)
+#         oneshot  -> applies-then-exits; `inactive` is normal, but a FAILED last run is a gap
 #   optional: true -> nice-to-have; a supervisor WARN, not a FAIL, if absent
 #   source: airgap -> unit lives in provisioning/airgap/ (its own installer), not systemd/
 #   on_fail: failover -> serve-the-house-critical: if still down after self-heal + peer-repair past the
@@ -128,5 +128,6 @@ roles:
       - {unit: ha-ag-edge-history.service,    must: active}
       - {unit: ha-ag-tasmota-bridge.service,  must: active}
       - {unit: ha-ag-reconcile-parquet.timer, must: active}
+      - {unit: ha-ag-reconcile-parquet.service, must: oneshot}  # alert when the archive pull fails, not just the timer
       - {unit: ha-ag-controller.service,      must: gated}   # only on VIP seizure
       - {unit: ha-ag-relay-coordinator.service, must: gated}

@@ -124,3 +124,13 @@ def test_unit_states_never_silently_drops_a_unit(monkeypatch):
     s = RS.unit_states(["ha-a.service", "ha-missing.service"])
     assert "ha-missing.service" in s
     assert len(seq) > 1                                # fell back rather than dropping it
+
+
+def test_oneshot_idle_is_ok_but_failed_last_run_is_a_gap(monkeypatch):
+    import argparse
+    m = {"roles": {"r": {"units": [{"unit": "ha-job.service", "must": "oneshot"}]}}}
+    args = argparse.Namespace(verbose=False, no_alert=True, broker="")
+    monkeypatch.setattr(RS, "host_options", lambda path=None: {"unit_prefix": "", "exclude": set()})
+    for active, rc in (("inactive", 0), ("failed", 1)):
+        monkeypatch.setattr(RS, "unit_states", lambda units, a=active: {"ha-job.service": ("static", a)})
+        assert RS.cmd_check(m, ["r"], args) == rc, active
